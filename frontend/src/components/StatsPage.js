@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { ChartLine } from "@phosphor-icons/react";
-import axios from "axios";
-import { API } from "../shared";
+import { API_CLIENT } from "../shared";
+import MatchupStats from "./MatchupStats";
+import ChampionProfile from "./ChampionProfile";
 
 // ── Tier calculation ──────────────────────────────────────────────────────────
 // Présence = driver principal (champion contesté = méta)
@@ -40,7 +41,7 @@ const TierBadge = ({ tier }) => {
   return (
     <span style={{
       display: "inline-flex", alignItems: "center", justifyContent: "center",
-      width: 26, height: 26, borderRadius: 4,
+      width: 26, height: 26, borderRadius: "var(--radius-xs)",
       background: s.bg, border: `1px solid ${s.border}`,
       color: s.color, fontWeight: 900, fontSize: 13, letterSpacing: 0.5,
     }}>
@@ -113,7 +114,9 @@ const DeltaBadge = ({ delta }) => {
 };
 
 // ── Main component ────────────────────────────────────────────────────────────
-const StatsPage = () => {
+const ChampionStats = () => {
+  const [selectedChampion, setSelectedChampion] = useState(null);
+  const [source, setSource] = useState("save");
   const [data, setData]               = useState(null);
   const [prevData, setPrevData]       = useState(null);
   const [splits, setSplits]           = useState([]);
@@ -127,27 +130,29 @@ const StatsPage = () => {
   useEffect(() => {
     fetch("https://ddragon.leagueoflegends.com/api/versions.json")
       .then(r => r.json()).then(v => { if (v[0]) setDdVersion(v[0]); }).catch(() => {});
-    axios.get(API + "/stats/splits").then(r => setSplits(r.data)).catch(() => {});
+    API_CLIENT.get("/stats/splits").then(r => setSplits(r.data)).catch(() => {});
   }, []);
 
   // Fetch current split
   useEffect(() => {
     setLoading(true);
-    axios.get(API + "/stats/champions", { params: { split: selectedSplit } })
-      .then(r => setData(r.data))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [selectedSplit]);
+    let active = true;
+    API_CLIENT.get("/stats/champions", { params: { split: selectedSplit, source } })
+      .then(r => { if (active) setData(r.data); })
+      .catch(() => { if (active) setData(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedSplit, source]);
 
   // Fetch previous split for delta computation (only on "current")
   useEffect(() => {
-    if (selectedSplit !== "current" || splits.length < 2) { setPrevData(null); return; }
+    if (source !== "save" || selectedSplit !== "current" || splits.length < 2) { setPrevData(null); return; }
     const prevKey = splits[1]?.key;
     if (!prevKey || prevKey === "current") { setPrevData(null); return; }
-    axios.get(API + "/stats/champions", { params: { split: prevKey } })
+    API_CLIENT.get("/stats/champions", { params: { split: prevKey } })
       .then(r => setPrevData(r.data))
       .catch(() => setPrevData(null));
-  }, [selectedSplit, splits]);
+  }, [selectedSplit, splits, source]);
 
   // Build delta map: champName → delta WR
   const deltaMap = useMemo(() => {
@@ -210,7 +215,7 @@ const StatsPage = () => {
           Stats Champions
         </h2>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {splits.map(s => (
+          {source === "save" && splits.map(s => (
             <button
               key={s.key}
               onClick={() => setSelectedSplit(s.key)}
@@ -244,6 +249,11 @@ const StatsPage = () => {
         </div>
       )}
 
+      <label style={{ display: "block", marginBottom: 12 }}>Source des statistiques {" "}
+        <select value={source} onChange={event => { setSource(event.target.value); setSelectedChampion(null); }}>
+          <option value="save">Sauvegarde</option><option value="pro">Matchs pros 2026</option>
+        </select>
+      </label>
       {loading && <div style={{ textAlign: "center", padding: 60, color: "var(--text-2)" }}>Chargement...</div>}
 
       {!loading && data?.total_games === 0 && (
@@ -292,7 +302,7 @@ const StatsPage = () => {
                 return (
                   <tr key={champ.name} style={{
                     borderBottom: "1px solid var(--border)",
-                    background: i % 2 === 0 ? "transparent" : "rgba(255,255,255,0.02)",
+                    background: i % 2 === 0 ? "transparent" : "var(--surface-1)",
                   }}>
                     {/* Tier */}
                     <td style={{ padding: "8px 12px", textAlign: "center" }}>
@@ -305,11 +315,11 @@ const StatsPage = () => {
                         <img
                           src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDKey(champ.name)}.png`}
                           alt={champ.name}
-                          style={{ width: 32, height: 32, borderRadius: 4, border: "1px solid var(--border)" }}
+                          style={{ width: 32, height: 32, borderRadius: "var(--radius-xs)", border: "1px solid var(--border)" }}
                           onError={e => { e.currentTarget.style.opacity = "0"; }}
                         />
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: 14 }}>{champ.name}</div>
+                          <button type="button" className="btn-secondary" onClick={() => setSelectedChampion(champ)}>{champ.name}</button>
                           {champ.main_role && (
                             <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
                               <span style={{ width: 6, height: 6, borderRadius: "50%", background: roleColor }} />
@@ -370,8 +380,25 @@ const StatsPage = () => {
           </table>
         </div>
       )}
+      {selectedChampion && <ChampionProfile champion={selectedChampion} split={selectedSplit} label={data?.split_label} initialSource={source}
+        role={roleFilter === "ALL" ? undefined : roleFilter} onClose={() => setSelectedChampion(null)} />}
     </div>
   );
 };
 
-export default StatsPage;
+export default function StatsPage() {
+  const [view, setView] = useState("champions");
+  return (
+    <>
+      <nav className="matchup-view-nav" aria-label="Vues statistiques">
+        <button type="button" aria-pressed={view === "champions"}
+          className={view === "champions" ? "btn-primary" : "btn-secondary"}
+          onClick={() => setView("champions")}>Champions</button>
+        <button type="button" aria-pressed={view === "matchups"}
+          className={view === "matchups" ? "btn-primary" : "btn-secondary"}
+          onClick={() => setView("matchups")}>Matchups</button>
+      </nav>
+      {view === "champions" ? <ChampionStats /> : <MatchupStats />}
+    </>
+  );
+}

@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { X, Shield } from "@phosphor-icons/react";
-import axios from "axios";
-import { API } from "../shared";
-import { _ddVersion, toDDragonKey, setDdVersion } from "./ddHelpers";
+import { API_CLIENT } from "../shared";
+import { _ddVersion, toDDragonKey } from "./ddHelpers";
+import "./DraftFullscreen.css";
 
 // Draft System Component
 /**
@@ -15,14 +16,16 @@ import { _ddVersion, toDDragonKey, setDdVersion } from "./ddHelpers";
  *           passer mpMyTurn (bool) → indique si c'est notre tour.
  *           passer mpLabel → label affiché dans le header.
  */
-const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpDraftState, mpMyTurn, mpLabel }) => {
+const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCancel, onMpAction, mpDraftState, mpMyTurn, mpLabel, mpSessionId, mpMatchId, mpToken }) => {
   const [draftState, setDraftState] = useState(null);
   const [selectedChampion, setSelectedChampion] = useState(null);
   const [selectedPosition, setSelectedPosition] = useState(null);
   const [posFilter, setPosFilter] = useState("ALL");
-  const [ddVersion, setDdVersionState] = useState("16.7.1");
+  const champions = draftState?.champions_by_position ?? initialChampions;
+  const ddVersion = draftState?.dd_version ?? mpDraftState?.dd_version ?? _ddVersion;
   const [prevSplitStats, setPrevSplitStats] = useState({});  // {champName: {pick_rate, ban_rate, win_rate}}
   const [apiSuggestions, setApiSuggestions] = useState([]);
+  const [starting, setStarting] = useState(false);
   const completeTimeoutRef = useRef(null);
   const mountedRef = useRef(true);
   const mpCompletedRef = useRef(false);
@@ -39,15 +42,8 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
   useEffect(() => {
     mountedRef.current = true;
     const controller = new AbortController();
-    fetch("https://ddragon.leagueoflegends.com/api/versions.json", { signal: controller.signal })
-      .then(r => r.json())
-      .then(versions => {
-        if (!mountedRef.current) return;
-        if (versions[0]) { setDdVersionState(versions[0]); setDdVersion(versions[0]); }
-      })
-      .catch(() => {});
     // Load last split's champion stats for overlay
-    axios.get(API + "/stats/champions", { params: { split: "last" }, signal: controller.signal })
+    API_CLIENT.get("/stats/champions", { params: { split: "last" }, signal: controller.signal })
       .then(r => {
         if (!mountedRef.current) return;
         const map = {};
@@ -61,25 +57,11 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
     };
   }, []);
 
-  useEffect(() => {
-    startDraft();
-  }, []);
-
-  const startDraft = async () => {
-    // En mode MP, l'état vient de l'extérieur (mpDraftState) — pas besoin de /draft/start
-    if (onMpAction) return;
+  const fetchSuggestions = useCallback(async () => {
     try {
-      const response = await axios.post(API + "/draft/start", matchId ? { match_id: matchId } : {});
-      setDraftState(response.data);
-      if (response.data.current_turn === "user") fetchSuggestions();
-    } catch (e) {
-      console.error("Error starting draft:", e);
-    }
-  };
-
-  const fetchSuggestions = async () => {
-    try {
-      const res = await axios.get(API + "/draft/suggest");
+      // Unified path — MP sessions are routed via API_CLIENT's session_id
+      // interceptor; solo mode uses the default GAME_STATE. Same endpoint either way.
+      const res = await API_CLIENT.get("/draft/suggest");
       if (res.data.action && res.data.action !== "enemy_turn") {
         setApiSuggestions(res.data.suggestions || []);
       } else {
@@ -88,19 +70,49 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
     } catch {
       setApiSuggestions([]);
     }
-  };
+  }, []);
+
+  const startDraft = useCallback(async () => {
+    if (onMpAction) return;
+    setStarting(true);
+    setSelectedChampion(null);
+    setSelectedPosition(null);
+    setApiSuggestions([]);
+    try {
+      const response = await API_CLIENT.post("/draft/start", { match_id: matchId });
+      setDraftState(response.data);
+      if (response.data.current_turn === "user") await fetchSuggestions();
+    } catch (e) {
+      console.error("Error starting draft:", e);
+    } finally {
+      setStarting(false);
+    }
+  }, [matchId, onMpAction, fetchSuggestions]);
+
+  useEffect(() => {
+    startDraft();
+  }, [startDraft]);
+
+  // MP mode — refresh suggestions whenever it's our turn (triggered by WS step change).
+  useEffect(() => {
+    if (!onMpAction) return;
+    if (mpMyTurn) {
+      fetchSuggestions();
+    } else {
+      setApiSuggestions([]);
+    }
+  }, [onMpAction, mpMyTurn, mpDraftState?.step, fetchSuggestions]);
 
   const performAction = async (action, champion, position = null) => {
     // Mode MP : délègue à onMpAction, l'état arrive par WS
     if (onMpAction) {
       setSelectedChampion(null);
       setSelectedPosition(null);
-      await onMpAction(champion, action);
+      await onMpAction(champion, action, position);
       return;
     }
     try {
-      const url = API + "/draft/action";
-      const response = await axios.post(url, {
+      const response = await API_CLIENT.post("/draft/action", {
         action,
         champion,
         position
@@ -131,7 +143,10 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
           ? { name: c, position: pos, picks: 0, bans: 0, winrate: 0, tier: "C" }
           : { ...c, position: pos };
         const existing = seen.get(entry.name);
-        if (!existing || entry.picks > existing.picks) seen.set(entry.name, entry);
+        if (!existing || entry.picks > existing.picks ||
+            (entry.picks === existing.picks && entry.role_games > existing.role_games)) {
+          seen.set(entry.name, entry);
+        }
       }
     }
     return Array.from(seen.values());
@@ -169,8 +184,12 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
     const oppKey = myKey === 1 ? 2 : 1;
     const bansMe = mpDraftState.bans?.[myKey] || mpDraftState.bans?.[String(myKey)] || [];
     const bansOpp = mpDraftState.bans?.[oppKey] || mpDraftState.bans?.[String(oppKey)] || [];
-    const picksMe = (mpDraftState.picks?.[myKey] || mpDraftState.picks?.[String(myKey)] || []).map(c => ({ champion: c }));
-    const picksOpp = (mpDraftState.picks?.[oppKey] || mpDraftState.picks?.[String(oppKey)] || []).map(c => ({ champion: c }));
+    // Backend returns picks already as [{champion, position}, …]. Do NOT re-wrap
+    // (le re-wrap produisait {champion: {champion, position}} et cassait les
+    // checks de duplication côté client dès le premier pick).
+    const toPick = (raw) => (typeof raw === "string" ? { champion: raw } : { ...raw });
+    const picksMe = (mpDraftState.picks?.[myKey] || mpDraftState.picks?.[String(myKey)] || []).map(toPick);
+    const picksOpp = (mpDraftState.picks?.[oppKey] || mpDraftState.picks?.[String(oppKey)] || []).map(toPick);
     return {
       phase: mpDraftState.completed ? "complete" : (isBan ? "ban_phase" : "pick_phase"),
       step,
@@ -182,12 +201,18 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
       banned_champions: [...bansMe, ...bansOpp],
       user_picked_champions: picksMe.map(p => p.champion),
       enemy_picked_champions: picksOpp.map(p => p.champion),
-      fearless_excluded: [],
+      fearless_excluded: mpDraftState.fearless_excluded || [],
+      user_side: myKey === 1 ? "blue" : "red",
     };
   })();
 
   const currentPhase = normalizedDraftState?.phase || "loading";
   const isBanPhase = currentPhase.includes("ban");
+  const userSide = normalizedDraftState?.user_side;
+  const patchLabel = draftState?.patch_label ?? mpDraftState?.patch_label;
+  const filledPositions = new Set((normalizedDraftState?.user_picks || []).map(pick => pick.position));
+  const openPositions = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].filter(position => !filledPositions.has(position));
+  const canConfirm = isBanPhase || openPositions.includes(selectedPosition);
 
   const tierColor = (tier) => {
     switch(tier) {
@@ -202,6 +227,7 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
   const tierOrder = { "S": 0, "A": 1, "B": 2, "C": 3 };
 
   const suggestions = apiSuggestions;
+  const matchPlan = draftState?.match_plan || mpDraftState?.match_plan;
 
   const filteredChampions = useMemo(() => {
     let list;
@@ -223,30 +249,15 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
   const visibleChampions = posFilter === "ALL" ? filteredChampions.slice(0, GRID_LIMIT) : filteredChampions;
   const hiddenCount = filteredChampions.length - visibleChampions.length;
 
-  return (
+  return createPortal(
     <motion.div
       className="modal-overlay"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      style={{ overflow: "auto" }}
     >
-      <motion.div
-        style={{
-          background: "var(--bg)",
-          width: "95%",
-          maxWidth: 1400,
-          padding: 24,
-          borderRadius: 4,
-          margin: "20px auto",
-          maxHeight: "calc(100vh - 40px)",
-          display: "flex",
-          flexDirection: "column"
-        }}
-        initial={{ scale: 0.9 }}
-        animate={{ scale: 1 }}
-      >
+      <div className="draft-fullscreen" role="dialog" aria-modal="true" aria-label="Draft">
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div className="draft-fullscreen-header">
           <div>
             <h2 className="font-heading" style={{ fontSize: 28, marginBottom: 4 }}>
               {mpLabel || `Phase de Draft - ${isBanPhase ? "BANS" : "PICKS"}`}
@@ -256,15 +267,29 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
               <span style={{ color: normalizedDraftState?.current_turn === "user" ? "var(--accent)" : "var(--danger)", fontWeight: 600 }}>
                 {normalizedDraftState?.current_turn === "user" ? "Votre tour" : "Tour adversaire"}
               </span>
+              {userSide && <span> · Côté {userSide === "blue" ? "bleu" : "rouge"}</span>}
             </div>
+            {patchLabel && <div className="draft-grid-context">Patch {patchLabel}</div>}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            {selectedChampion && normalizedDraftState?.current_turn === "user" && (
+          <div className="draft-fullscreen-actions">
+            {selectedChampion && !isBanPhase && (
+              <select aria-label="Rôle du champion" value={canConfirm ? selectedPosition : ""} onChange={event => setSelectedPosition(event.target.value)}>
+                <option value="">Choisir un rôle</option>
+                {openPositions.map(position => <option key={position} value={position}>{position}</option>)}
+              </select>
+            )}
+            {selectedChampion && (
               <button
                 className="btn-primary"
                 onClick={() => performAction(isBanPhase ? "ban" : "pick", selectedChampion, selectedPosition)}
+                disabled={starting || !canConfirm || normalizedDraftState?.current_turn !== "user"}
                 data-testid="confirm-draft-action"
-                style={{ padding: "12px 24px" }}
+                style={{
+                  padding: "12px 24px",
+                  opacity: normalizedDraftState?.current_turn === "user" ? 1 : 0.5,
+                  cursor: normalizedDraftState?.current_turn === "user" ? "pointer" : "not-allowed",
+                }}
+                title={normalizedDraftState?.current_turn === "user" ? "" : "Ce n'est pas votre tour"}
               >
                 {isBanPhase ? "Bannir" : "Pick"} {selectedChampion}
               </button>
@@ -282,9 +307,9 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
         </div>
 
         {/* Main Draft Area */}
-        <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
+        <div className="draft-fullscreen-body">
           {/* Your Team */}
-          <div style={{ width: 180, flexShrink: 0 }}>
+          <div className="draft-fullscreen-team draft-fullscreen-user">
             <h3 style={{ color: "var(--accent)", marginBottom: 12, fontSize: 14 }}>VOTRE EQUIPE</h3>
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>BANS</div>
@@ -324,7 +349,7 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
           </div>
 
           {/* Champion Grid */}
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div className="draft-fullscreen-choices">
             <div style={{ marginBottom: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               {["ALL"].concat(Object.keys(champions)).map(pos => (
                 <button
@@ -333,7 +358,7 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
                   onClick={() => setPosFilter(pos)}
                   style={{ padding: "4px 10px", fontSize: 11 }}
                 >
-                  {pos}
+                  {pos === "UNASSIGNED" ? "Rôle non observé" : pos}
                 </button>
               ))}
               <div style={{ marginLeft: "auto", display: "flex", gap: 8, fontSize: 10 }}>
@@ -343,7 +368,17 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
                 <span style={{ color: "#666" }}>C-Tier</span>
               </div>
             </div>
-            {/* Suggestions bar — delta-scored by backend */}
+            {matchPlan && (() => {
+              const blocked = new Set([...(normalizedDraftState?.banned_champions || []), ...(normalizedDraftState?.user_picked_champions || []),
+                ...(normalizedDraftState?.enemy_picked_champions || []),
+                ...(draftState?.fearless_excluded || mpDraftState?.fearless_excluded || [])]);
+              const plans = isBanPhase ? matchPlan.bans : [...matchPlan.training, ...(matchPlan.alternatives || [])]
+                .filter(pick => openPositions.includes(pick.role)).map(pick => pick.champion);
+              const options = [...new Set(plans)].filter(name => !blocked.has(name) && allChampionsDeduped.some(champ => champ.name === name));
+              return options.length > 0 && <p className="card" style={{ padding: 10, marginBottom: 8 }}>
+                {isBanPhase ? "Bans repérés pendant la préparation" : "Champions préparés"} · {options.join(", ")}
+              </p>;
+            })()}
             {suggestions.length > 0 && normalizedDraftState?.current_turn === "user" && (
               <div style={{ marginBottom: 10, padding: "8px 10px", background: "rgba(255,184,0,0.06)", border: "1px solid rgba(255,184,0,0.22)", borderRadius: 4 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, color: "var(--amber)", marginBottom: 6 }}>
@@ -356,13 +391,11 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
                     const ddKey = toDDragonKey(name);
                     const isSelected = selectedChampion === name;
                     const meta = allChampionsDeduped.find(c => c.name === name) || {};
-                    const score = s.score ?? 0;
-                    const compGain = s.comp_gain;
                     return (
                       <div
                         key={name + i}
                         onClick={() => { setSelectedChampion(name); setSelectedPosition(pos); }}
-                        title={s.reason || ""}
+                        title={s.reason}
                         style={{
                           display: "flex", alignItems: "center", gap: 6,
                           padding: "5px 8px 5px 4px",
@@ -385,10 +418,6 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
                             {pos && <span style={{ fontSize: 9, color: "var(--text-2)" }}>{pos}</span>}
                             <span style={{ fontSize: 9, fontWeight: 800, color: tierColor(meta.tier || "C") }}>{meta.tier || ""}</span>
                           </div>
-                          <div style={{ fontSize: 9, color: score >= 0 ? "var(--success)" : "var(--danger)", fontWeight: 700 }}>
-                            Δ{score >= 0 ? "+" : ""}{score}
-                            {compGain != null && <span style={{ color: "var(--text-2)", fontWeight: 400 }}> · comp+{compGain.toFixed(1)}</span>}
-                          </div>
                           {s.reason && (
                             <div style={{ fontSize: 8, color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 90 }}>
                               {s.reason}
@@ -402,19 +431,9 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
               </div>
             )}
 
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))",
-              gap: 6,
-              flex: 1,
-              overflow: "auto",
-              padding: 8,
-              background: "var(--surface-1)",
-              border: "1px solid var(--border)",
-              borderRadius: 2
-            }}>
+            <div className="draft-fullscreen-champions">
               {visibleChampions.map(champ => {
-                const ddKey = toDDragonKey(champ.name);
+                const ddKey = champ.riot_id || toDDragonKey(champ.name);
                 const imgUrl = `https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${ddKey}.png`;
                 const unavailable = isUnavailable(champ.name);
                 const fearless  = isFearless(champ.name);
@@ -485,7 +504,7 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
                     ) : (
                       <div style={{ fontSize: 8, marginTop: 2, display: "flex", justifyContent: "center", gap: 6 }}>
                         <span style={{ color: champ.winrate >= 50 ? "var(--success)" : "var(--danger)" }}>
-                          {champ.winrate?.toFixed(0) || 0}%
+                          {champ.picks ? `${champ.winrate.toFixed(0)}%` : "—"}
                         </span>
                         <span style={{ color: "var(--text-2)" }}>
                           {champ.picks || 0}P/{champ.bans || 0}B
@@ -504,7 +523,7 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
           </div>
 
           {/* Enemy Team */}
-          <div style={{ width: 180, flexShrink: 0 }}>
+          <div className="draft-fullscreen-team draft-fullscreen-enemy">
             <h3 style={{ color: "var(--danger)", marginBottom: 12, fontSize: 14 }}>ADVERSAIRE</h3>
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>BANS</div>
@@ -543,8 +562,9 @@ const DraftSystem = ({ champions, matchId, onComplete, onCancel, onMpAction, mpD
             </div>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </motion.div>,
+    document.body
   );
 };
 

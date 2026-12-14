@@ -1,239 +1,159 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { Coins } from "@phosphor-icons/react";
 import {
-  SPEEDS, TICK_MS, KILL_TYPES, parseSec, fmtTime, calcNote,
+  SPEEDS, TICK_MS, KILL_TYPES, parseSec, fmtTime,
 } from "./timelineHelpers";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 import TeamLogo from "./TeamLogo";
+import "./MatchBroadcast.css";
 import TimelineEventRow from "./TimelineEventRow";
 import TimelineKillCounter from "./TimelineKillCounter";
-import MiniMap from "./MiniMap";
-/* ─── Constantes ──────────────────────────────────────────────── */
+import MatchItemSlots, { purchaseSecond } from "./MatchItemSlots";
+import MiniMap, { EventIcon, ObjectiveTracker, getDrakeKind } from "./MiniMap";
+import { activeDeathAt, playerDeathWindows } from "./mapMovement";
 
-const DRAKE_ICONS = {
-  infernal: "🔥", mountain: "🪨", ocean: "🌊", cloud: "💨",
-  hextech: "⚡", chemtech: "☣️", elder: "🟣",
+const OBJECTIVE_LABELS = {
+  tower: "Tours",
+  baron: "Barons",
+  herald: "Hérauts",
+  inhibitor: "Inhibiteurs",
 };
 
-function getDrakeIcon(desc) {
-  if (!desc) return "🐉";
-  const lower = desc.toLowerCase();
-  for (const [key, icon] of Object.entries(DRAKE_ICONS)) {
-    if (lower.includes(key)) return icon;
+const DRAKE_LABELS = {
+  infernal: "Dragon infernal", mountain: "Dragon des montagnes", ocean: "Dragon des océans",
+  cloud: "Dragon des nuages", hextech: "Dragon hextech", chemtech: "Dragon techno-chimique",
+};
+
+function DrakeCaptures({ captures, abbr }) {
+  if (!captures.length) return null;
+  return (
+    <span className="broadcast-drake-captures" role="group" aria-label={`Dragons pris par ${abbr}`}>
+      {captures.map(({ type, time, drakeIndex }, index) => {
+        const label = type === "elder" ? "Dragon ancestral" : DRAKE_LABELS[getDrakeKind(drakeIndex)];
+        return (
+          <span key={index} className="broadcast-drake-icon" role="img" aria-label={label} title={`${label} · ${time}`}>
+            <span aria-hidden="true"><EventIcon type={type} size={16} drakeIndex={drakeIndex}
+              style={{ width: "var(--broadcast-drake-size)", height: "var(--broadcast-drake-size)" }} /></span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function ObjectiveTotals({ events, teamNum }) {
+  const counts = {};
+  for (const event of events) {
+    if (event.team !== teamNum) continue;
+    const type = ["first_tower", "nexus_tower"].includes(event.type) ? "tower" : event.type;
+    if (Object.hasOwn(OBJECTIVE_LABELS, type)) counts[type] = (counts[type] || 0) + 1;
   }
-  return "🐉";
-}
-
-// Death timer LoL (BRT formula)
-function calcDeathTimer(deathSec) {
-  const min = deathSec / 60;
-  let t;
-  if (min < 15) t = 10;
-  else if (min < 30) t = 10 + Math.floor((min - 15) * 1.2);
-  else if (min < 45) t = 28 + Math.floor((min - 30) * 2.0);
-  else t = 58 + Math.floor((min - 45) * 2.5);
-  return Math.min(t, 90);
-}
-
-/* ─── ChampionColumn : icônes verticales avec death timer ────── */
-
-function ChampionColumn({ stats, visibleEvents, matchSec, teamNum, side, tc }) {
-  const color = tc(teamNum);
-
-  const deathMap = useMemo(() => {
-    const map = {};
-    visibleEvents.forEach(ev => {
-      if ((ev.type === "kill" || ev.type === "first_blood") && ev.victim_champion) {
-        const vc = ev.victim_champion;
-        if (stats.some(p => p.champion === vc)) {
-          const deathSec = parseSec(ev.time);
-          map[vc] = { deathSec, respawnSec: deathSec + calcDeathTimer(deathSec) };
-        }
-      }
-    });
-    return map;
-  }, [visibleEvents, stats]);
 
   return (
-    <div style={{
-      display: "flex", flexDirection: "column", gap: 3,
-      alignItems: side === "left" ? "flex-end" : "flex-start",
-    }}>
-      {stats.map((p, i) => {
-        const death = deathMap[p.champion];
-        const isDead = death && matchSec >= death.deathSec && matchSec < death.respawnSec;
-        const remainSec = isDead ? Math.ceil(death.respawnSec - matchSec) : 0;
-        const ddKey = toDDragonKey(p.champion || "");
+    <div className="broadcast-objective-totals" role="group" aria-label="Objectifs capturés">
+      {Object.entries(OBJECTIVE_LABELS).map(([type, label], index) => {
+        const count = counts[type] || 0;
+        if (index >= 2 && !count) return null;
         return (
-          <div key={i} style={{ position: "relative", width: 30, height: 30, flexShrink: 0 }}>
-            <img
-              src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${ddKey}.png`}
-              alt={p.champion}
-              title={`${p.player_name} — ${p.champion}`}
-              style={{
-                width: 30, height: 30, borderRadius: 4, display: "block",
-                border: `1.5px solid ${isDead ? "rgba(255,255,255,0.06)" : color + "99"}`,
-                filter: isDead ? "grayscale(1) brightness(0.25)" : "none",
-                transition: "filter 0.3s ease",
-              }}
-              onError={e => { e.currentTarget.style.display = "none"; }}
-            />
-            {isDead && (
-              <div style={{
-                position: "absolute", inset: 0, borderRadius: 4,
-                background: "rgba(0,0,0,0.6)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                pointerEvents: "none",
-              }}>
-                <span style={{ fontSize: 9, fontFamily: "monospace", fontWeight: 900, color: "#ef4444" }}>
-                  {remainSec}s
-                </span>
-              </div>
-            )}
-          </div>
+          <span key={type} title={`${label} : ${count}`}>
+            <span aria-hidden="true"><EventIcon type={type} size={13} /></span>
+            <span className="sr-only">{label} </span>{count}
+          </span>
         );
       })}
     </div>
   );
 }
-
-/* ─── ObjectivePips : icônes drakes/baron/herald ─────────────── */
-
-function ObjectivePips({ events, teamNum }) {
-  const drakes = useMemo(
-    () => events.filter(e => e.type === "drake" && e.team === teamNum),
-    [events, teamNum]
-  );
-  const baron = useMemo(
-    () => events.filter(e => e.type === "baron" && e.team === teamNum).length,
-    [events, teamNum]
-  );
-  const herald = useMemo(
-    () => events.filter(e => e.type === "herald" && e.team === teamNum).length,
-    [events, teamNum]
-  );
-  const towers = useMemo(
-    () => events.filter(e => (e.type === "tower" || e.type === "first_tower") && e.team === teamNum).length,
-    [events, teamNum]
-  );
-
-  const hasAny = drakes.length + baron + herald + towers > 0;
-  if (!hasAny) return null;
-
-  return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 2, justifyContent: "center" }}>
-      {towers > 0 && (
-        <span style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 1 }}>
-          🏯<span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 10, color: "var(--text-2)" }}>{towers}</span>
-        </span>
-      )}
-      {drakes.map((ev, i) => (
-        <span key={i} title={ev.description || "Drake"} style={{ fontSize: 13, lineHeight: 1 }}>
-          {getDrakeIcon(ev.description)}
-        </span>
-      ))}
-      {Array.from({ length: baron }).map((_, i) => (
-        <span key={i} title="Baron" style={{ fontSize: 13, lineHeight: 1 }}>👑</span>
-      ))}
-      {Array.from({ length: herald }).map((_, i) => (
-        <span key={i} title="Herald" style={{ fontSize: 13, lineHeight: 1 }}>🔮</span>
-      ))}
-    </div>
-  );
+function getLivePlayerScores(events) {
+  const score = new Map();
+  const update = (team, position, field) => {
+    if (!position) return;
+    const key = `${team}:${position}`;
+    const player = score.get(key) || { k: 0, d: 0, a: 0 };
+    player[field] += 1;
+    score.set(key, player);
+  };
+  for (const event of events) {
+    if (!KILL_TYPES.has(event.type)) continue;
+    update(event.team, event.killer_position, "k");
+    update(3 - event.team, event.victim_position, "d");
+    for (const position of event.assist_positions ?? []) update(event.team, position, "a");
+  }
+  return score;
 }
 
-/* ─── LiveScoreboard : KDA en temps réel ─────────────────────── */
+const economyAt = (player, matchSec) => player?.gold_timeline
+  ?.findLast(sample => sample.minute * 60 <= matchSec);
 
-function LiveScoreboard({ leftStats, rightStats, leftAbbr, rightAbbr,
-                          visibleEvents, winnerTeam, leftNum, duration }) {
-  // Kills/deaths/assists live par champion à partir des events visibles
-  const liveKda = useMemo(() => {
-    const kda = {};
-    visibleEvents.forEach(ev => {
-      if (!KILL_TYPES.has(ev.type)) return;
-      // Killer
-      if (ev.killer_champion) {
-        if (!kda[ev.killer_champion]) kda[ev.killer_champion] = { k: 0, d: 0, a: 0 };
-        kda[ev.killer_champion].k += 1;
-      }
-      // Victim
-      if (ev.victim_champion) {
-        if (!kda[ev.victim_champion]) kda[ev.victim_champion] = { k: 0, d: 0, a: 0 };
-        kda[ev.victim_champion].d += 1;
-      }
-    });
-    return kda;
-  }, [visibleEvents]);
+function farmAt(total, matchSec, endSec, deaths, position) {
+  if (!Number.isFinite(total)) return "—";
+  if (matchSec >= endSec) return total;
+  const start = position === "JUNGLE" ? 90 : 98;
+  const timeFarming = second => Math.max(0, second - start) - deaths.reduce(
+    (lost, death) => lost + Math.max(0, Math.min(second, death.respawnSec) - Math.max(start, death.deathSec)), 0
+  );
+  return Math.floor(total * Math.max(0, timeFarming(matchSec)) / Math.max(1, timeFarming(endSec)));
+}
 
-  const renderTeam = (stats, abbr, isWinner) => (
-    <div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{
-        padding: "4px 8px", fontSize: 10, fontWeight: 700, textTransform: "uppercase",
-        letterSpacing: 1, background: isWinner ? "var(--accent)" : "var(--danger)",
-        color: isWinner ? "#000" : "#fff", borderRadius: "4px 4px 0 0",
-      }}>
-        {abbr}
+function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assistsAvailable, deaths, done, matchSec, endSec }) {
+  return (
+    <section className={`broadcast-roster broadcast-roster-${side}`} aria-label={`Tableau des joueurs ${abbr || side}`}>
+      <div className="broadcast-player-grid broadcast-roster-heading">
+        <strong className="broadcast-player-identity">{abbr}</strong>
+        <span className="broadcast-player-kda">K/D/A</span>
+        <span className="broadcast-player-cs" title="Farm estimé pendant la lecture, total simulé à la fin">CS</span>
+        <span className="broadcast-player-gold" title="Écart d’or gagné face au même poste">Δ Or</span>
       </div>
-      <div style={{ background: "var(--surface-1)", borderRadius: "0 0 4px 4px" }}>
-        {/* Header */}
-        <div style={{
-          display: "grid", gridTemplateColumns: "22px 1fr 52px 36px",
-          padding: "3px 8px", gap: 2,
-          fontSize: 9, color: "var(--text-2)", fontWeight: 600, textTransform: "uppercase",
-          borderBottom: "1px solid var(--border)",
-        }}>
-          <span /><span>Joueur</span>
-          <span style={{ textAlign: "center" }}>K/D/A</span>
-          <span style={{ textAlign: "center" }}>Note</span>
-        </div>
+      <div className="broadcast-roster-list">
         {stats.map((p, i) => {
-          const live = liveKda[p.champion] || { k: 0, d: 0, a: 0 };
-          // Note calculée sur les stats finales mais kills/deaths live pour feedback immédiat
-          const liveP = { ...p, kills: live.k, deaths: live.d, assists: live.a };
-          const note = calcNote(liveP, duration || 30, isWinner);
-          const isGood = note >= 7, isBad = note <= 3;
+          const live = liveScore.get(`${teamNum}:${p.position}`) || { k: 0, d: 0, a: 0 };
+          const opponent = p.position ? opponents.find(player => player.position === p.position) : null;
+          const ownEconomy = done ? p.gold_timeline?.at(-1) : economyAt(p, matchSec);
+          const opposingEconomy = done ? opponent?.gold_timeline?.at(-1) : economyAt(opponent, matchSec);
+          const ownGold = ownEconomy?.gold_earned ?? ownEconomy?.gold;
+          const opponentGold = opposingEconomy?.gold_earned ?? opposingEconomy?.gold;
+          const delta = Number.isFinite(ownGold) && Number.isFinite(opponentGold) ? ownGold - opponentGold : null;
+          const difference = delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta}`;
+          const purchase = p.item_timeline?.findLast(entry => purchaseSecond(entry) <= matchSec);
+          const wallet = Number.isFinite(purchase?.gold_available) && purchaseSecond(purchase) > ownEconomy?.minute * 60
+            ? purchase.gold_available : ownEconomy?.gold_available;
+          let goldTooltip = delta === null ? "Écart d’or individuel indisponible" :
+            `Écart d’or gagné face à ${opponent.player_name || opponent.position}${p.gold_reconstructed || opponent.gold_reconstructed ? " (reconstitué)" : ""}`;
+          if (Number.isFinite(wallet)) goldTooltip += ` · ${wallet} PO disponibles`;
+          const death = activeDeathAt(deaths[i], matchSec);
+          const remaining = death ? Math.ceil(death.respawnSec - matchSec) : 0;
           return (
-            <div key={i} style={{
-              display: "grid", gridTemplateColumns: "22px 1fr 52px 36px",
-              padding: "4px 8px", gap: 2, alignItems: "center",
-              borderTop: i > 0 ? "1px solid var(--border)" : "none",
-            }}>
-              {p.champion ? (
-                <img
-                  src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${toDDragonKey(p.champion)}.png`}
-                  alt={p.champion}
-                  style={{ width: 20, height: 20, borderRadius: 3 }}
-                  onError={e => { e.currentTarget.style.display = "none"; }}
-                />
-              ) : <span />}
-              <span style={{ fontSize: 11, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {p.player_name || `J${i + 1}`}
-              </span>
-              <span style={{ textAlign: "center", fontSize: 10, fontWeight: 700, fontFamily: "monospace" }}>
-                <span style={{ color: "var(--success)" }}>{live.k}</span>
+            <div key={p.position || i} className="broadcast-player-grid broadcast-player-row">
+              {(p.champion || death) && (
+                <span className="broadcast-player-portrait" data-dead={Boolean(death)}>
+                  {p.champion && <img
+                    src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${toDDragonKey(p.champion)}.png`}
+                    alt={p.champion}
+                    onError={e => { e.currentTarget.hidden = true; }}
+                  />}
+                  {death && <span className="broadcast-player-respawn" aria-label={`Réapparition dans ${remaining} s`}>{remaining}</span>}
+                </span>
+              )}
+              <span className="broadcast-player-identity broadcast-player-name">{p.player_name || `J${i + 1}`}</span>
+              {p.item_timeline && <div className="broadcast-player-items"><MatchItemSlots player={p} matchSec={matchSec} /></div>}
+              <span className="broadcast-player-kda" aria-label="Éliminations, morts et assists">
+                <span style={{ color: "var(--success)" }}>{done ? p.kills : live.k}</span>
                 <span style={{ color: "var(--text-2)" }}>/</span>
-                <span style={{ color: "var(--danger)" }}>{live.d}</span>
+                <span style={{ color: "var(--danger)" }}>{done ? p.deaths : live.d}</span>
                 <span style={{ color: "var(--text-2)" }}>/</span>
-                <span style={{ color: "var(--accent)" }}>{live.a}</span>
+                <span style={{ color: "var(--accent)" }}>{done ? p.assists : assistsAvailable ? live.a : "—"}</span>
               </span>
-              <span style={{
-                textAlign: "center", fontSize: 10, fontWeight: 700,
-                color: isGood ? "var(--success)" : isBad ? "var(--danger)" : "var(--accent)",
-              }}>
-                {note.toFixed(1)}
+              <span className="broadcast-player-cs">{farmAt(p.cs, matchSec, endSec, deaths[i], p.position)}</span>
+              <span className="broadcast-player-gold" title={goldTooltip}
+                data-lead={delta > 0 ? "ahead" : delta < 0 ? "behind" : undefined}>
+                {difference}
               </span>
             </div>
           );
         })}
       </div>
-    </div>
-  );
-
-  return (
-    <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-      {renderTeam(leftStats, leftAbbr, winnerTeam === leftNum)}
-      {renderTeam(rightStats, rightAbbr, winnerTeam !== leftNum)}
-    </div>
+    </section>
   );
 }
 
@@ -246,8 +166,6 @@ function LiveScoreboard({ leftStats, rightStats, leftAbbr, rightAbbr,
  *   team1Id / team2Id                : IDs pour TeamLogo
  *   team1Stats / team2Stats          : stats joueurs
  *   duration                         : durée en minutes
- *   winnerTeam                       : 1 ou 2
- *   userIsTeam1                      : true si l'user est team1
  *   onContinue                       : callback fin de timeline
  */
 const MatchTimeline = ({
@@ -256,20 +174,17 @@ const MatchTimeline = ({
   team1Id, team2Id,
   team1Stats = [], team2Stats = [],
   duration = 30,
-  winnerTeam = 0,
-  userIsTeam1 = true,
+  seriesLabel,
   onContinue,
 }) => {
-  const leftNum  = userIsTeam1 ? 1 : 2;
-  const rightNum = userIsTeam1 ? 2 : 1;
-  const leftAbbr  = userIsTeam1 ? team1Abbr : team2Abbr;
-  const rightAbbr = userIsTeam1 ? team2Abbr : team1Abbr;
-  const leftId    = userIsTeam1 ? team1Id : team2Id;
-  const rightId   = userIsTeam1 ? team2Id : team1Id;
-  const leftStats  = userIsTeam1 ? team1Stats : team2Stats;
-  const rightStats = userIsTeam1 ? team2Stats : team1Stats;
+  const leftNum = 1;
+  const rightNum = 2;
+  const leftAbbr = team1Abbr;
+  const rightAbbr = team2Abbr;
+  const leftStats = team1Stats;
+  const rightStats = team2Stats;
 
-  const tc = useCallback((n) => n === 1 ? "var(--accent)" : "var(--danger)", []);
+  const tc = useCallback((n) => n === 1 ? "#79baff" : "#ff8296", []);
   const tn = useCallback((n) => n === 1 ? team1Abbr : team2Abbr, [team1Abbr, team2Abbr]);
 
   const endSec = useMemo(() => {
@@ -282,9 +197,22 @@ const MatchTimeline = ({
   const [playing, setPlaying]   = useState(true);
   const [done, setDone]         = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
+  const [revealedEnd, setRevealedEnd] = useState(false);
 
   const intervalRef = useRef(null);
-  const feedRef     = useRef(null);
+  const feedRef = useRef(null);
+  const mapRef = useRef(null);
+  const [mapSize, setMapSize] = useState(320);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.floor(entry.contentRect.width);
+      if (width > 0) setMapSize(width);
+    });
+    observer.observe(mapRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!playing || done) {
@@ -301,10 +229,14 @@ const MatchTimeline = ({
     return () => { if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; } };
   }, [playing, done, speedIdx, endSec]);
 
-  const handleSkip = useCallback(() => {
+  const seek = useCallback(second => {
     if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
-    setMatchSec(endSec); setDone(true); setPlaying(false);
+    setMatchSec(second); setDone(second >= endSec); setPlaying(false);
   }, [endSec]);
+  const handleSkip = () => seek(endSec);
+  useEffect(() => {
+    if (done) setRevealedEnd(true);
+  }, [done]);
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => parseSec(a.time) - parseSec(b.time)),
@@ -315,6 +247,15 @@ const MatchTimeline = ({
     () => sortedEvents.filter(e => parseSec(e.time) <= matchSec),
     [sortedEvents, matchSec]
   );
+  const liveScore = useMemo(() => getLivePlayerScores(visibleEvents), [visibleEvents]);
+  const leftDeaths = useMemo(() => leftStats.map((player, index) => playerDeathWindows(sortedEvents, leftNum, player, index)), [leftStats, sortedEvents, leftNum]);
+  const rightDeaths = useMemo(() => rightStats.map((player, index) => playerDeathWindows(sortedEvents, rightNum, player, index)), [rightStats, sortedEvents, rightNum]);
+  const capturedDrakes = useMemo(() => {
+    let elementalIndex = 0;
+    return visibleEvents.filter(event => event.type === "drake" || event.type === "elder")
+      .map(event => ({ ...event, drakeIndex: event.type === "drake" ? elementalIndex++ : null }));
+  }, [visibleEvents]);
+  const assistsAvailable = useMemo(() => events.some(event => Array.isArray(event.assist_positions)), [events]);
 
   const leftKills = useMemo(
     () => visibleEvents.filter(e => KILL_TYPES.has(e.type) && e.team === leftNum).length,
@@ -325,20 +266,22 @@ const MatchTimeline = ({
     [visibleEvents, rightNum]
   );
 
-  const { leftWidth, goldDiff, goldLeader } = useMemo(() => {
-    if (!goldTimeline || goldTimeline.length === 0) return { leftWidth: 50, goldDiff: 0, goldLeader: null };
-    const curMin = Math.min(Math.floor(matchSec / 60), goldTimeline.length - 1);
+  const { leftG, rightG, goldDiff, goldLeader } = useMemo(() => {
+    if (!goldTimeline || goldTimeline.length === 0) return { leftG: 0, rightG: 0, goldDiff: 0, goldLeader: null };
+    const curMin = done ? goldTimeline.length - 1 : Math.min(Math.floor(matchSec / 60), goldTimeline.length - 1);
     const entry  = goldTimeline[curMin] || goldTimeline[goldTimeline.length - 1];
     const g1 = entry.g1 || 0, g2 = entry.g2 || 0;
-    const total = g1 + g2 || 1;
-    const leftG  = leftNum === 1 ? g1 : g2;
-    const rightG = leftNum === 1 ? g2 : g1;
+    const lG = leftNum === 1 ? g1 : g2;
+    const rG = leftNum === 1 ? g2 : g1;
     return {
-      leftWidth:  Math.round((leftG / total) * 100),
-      goldDiff:   Math.abs(leftG - rightG),
-      goldLeader: leftG >= rightG ? "left" : "right",
+      leftG:  lG,
+      rightG: rG,
+      goldDiff:   Math.abs(lG - rG),
+      goldLeader: lG >= rG ? "left" : "right",
     };
-  }, [goldTimeline, matchSec, leftNum]);
+  }, [goldTimeline, matchSec, leftNum, done]);
+
+  const fmtGold = (g) => g >= 1000 ? `${(g / 1000).toFixed(1)}k` : `${g}`;
 
   // Auto-scroll feed
   const prevVisibleLen = useRef(0);
@@ -349,207 +292,172 @@ const MatchTimeline = ({
     prevVisibleLen.current = visibleEvents.length;
   }, [visibleEvents.length]);
 
+  const goldSamples = goldTimeline.filter((entry, index) => (entry.minute ?? index) * 60 <= matchSec);
+  const chartSamples = revealedEnd ? goldTimeline : goldSamples;
+  const goldScale = Math.max(1000, ...chartSamples.map(entry => Math.abs(entry.g1 - entry.g2)));
+  const turningPoints = useMemo(() => {
+    if (!revealedEnd) return [];
+    const swings = goldTimeline.slice(1).map((sample, index) => {
+      const previous = goldTimeline[index];
+      const minute = sample.minute ?? index + 1;
+      const swing = sample.g1 - sample.g2 - (previous.g1 - previous.g2);
+      const team = swing > 0 ? 1 : 2;
+      const event = sortedEvents.findLast(entry => {
+        const second = parseSec(entry.time);
+        return entry.team === team && second > (previous.minute ?? index) * 60 && second <= minute * 60
+          && (KILL_TYPES.has(entry.type) || ["tower", "first_tower", "drake", "herald", "baron", "elder"].includes(entry.type));
+      });
+      return { event, swing };
+    });
+    return swings.filter(point => point.event && point.swing)
+      .sort((a, b) => Math.abs(b.swing) - Math.abs(a.swing)).slice(0, 3);
+  }, [goldTimeline, revealedEnd, sortedEvents]);
+
   return (
-    <div style={{
-      display: "flex", flexDirection: "column", gap: 8,
-      padding: "10px 14px", maxHeight: "80vh",
-    }}>
-
-      {/* Ligne principale : logo+kills | champions | CARTE | champions | kills+logo */}
-<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-
-  {/* === GAUCHE : Logo + kills + champions === */}
-  <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, justifyContent: "flex-end" }}>
-
-    {/* Logo + abbr */}
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flexShrink: 0 }}>
-      <TeamLogo teamId={leftId} abbr={leftAbbr} size={36} />
-      <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)", letterSpacing: 1 }}>
-        {leftAbbr}
-      </span>
-    </div>
-
-    {/* Kills gauche */}
-    <TimelineKillCounter value={leftKills} color="var(--accent)" />
-
-    {/* Champions gauche — colonne verticale */}
-    <ChampionColumn
-      stats={leftStats} visibleEvents={visibleEvents}
-      matchSec={matchSec} teamNum={leftNum} side="left" tc={tc}
-    />
-  </div>
-
-  {/* === CENTRE : Carte minimap === */}
-  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flexShrink: 0 }}>
-    <MiniMap
-      leftStats={leftStats}
-      rightStats={rightStats}
-      leftNum={leftNum}
-      rightNum={rightNum}
-      visibleEvents={visibleEvents}
-      matchSec={matchSec}
-      size={350}
-    />
-    {/* Timer + barre gold sous la carte */}
-    <div style={{ width: 150, textAlign: "center" }}>
-      <div style={{
-        fontFamily: "monospace", fontSize: 20, fontWeight: 900,
-        color: done ? "var(--amber)" : "var(--text-1)",
-        letterSpacing: 2, marginBottom: 4, fontVariantNumeric: "tabular-nums",
-      }}>
-        {fmtTime(matchSec)}
-        {!done && playing && (
-          <span style={{
-            display: "inline-block", width: 6, height: 6, borderRadius: "50%",
-            background: "var(--danger)", marginLeft: 5, verticalAlign: "middle",
-            animation: "pulse 1.1s ease-in-out infinite",
-          }} />
-        )}
-      </div>
-      <div style={{ height: 5, borderRadius: 3, overflow: "hidden", background: "var(--danger)" }}>
-        <motion.div
-          animate={{ width: `${leftWidth}%` }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          style={{ height: "100%", background: "var(--accent)", borderRadius: "3px 0 0 3px" }}
-        />
-      </div>
-      <div style={{ fontSize: 10, color: "var(--text-2)", marginTop: 3, minHeight: 13 }}>
-        {goldDiff > 200 ? (
-          <span>
-            <span style={{ fontWeight: 700, color: goldLeader === "left" ? "var(--accent)" : "var(--danger)" }}>
-              {goldLeader === "left" ? leftAbbr : rightAbbr}
+    <section className="match-broadcast" aria-label="Simulation de la partie">
+      <div className="broadcast-stage">
+        <header className="broadcast-hud">
+          <div className="broadcast-side broadcast-side-blue">
+            <div className="broadcast-team">
+              <TeamLogo teamId={team1Id} abbr={leftAbbr} size={22} />
+              <strong>{leftAbbr}</strong>
+            </div>
+            <div className="broadcast-metrics">
+              <span className="broadcast-gold" aria-label={`Or ${leftAbbr} : ${leftG}`}><Coins size={15} weight="fill" aria-hidden="true" />{goldSamples.length ? fmtGold(leftG) : "—"}</span>
+              <ObjectiveTotals events={visibleEvents} teamNum={leftNum} />
+            </div>
+          </div>
+  
+          <div className="broadcast-score">
+            <span className="broadcast-status" data-playing={playing && !done}>
+              {done ? "Terminé" : playing ? "En cours" : "En pause"}
             </span>
-            {" "}+{(goldDiff / 1000).toFixed(1)}k gold
-          </span>
-        ) : <span>Égalité</span>}
-      </div>
-    </div>
-  </div>
-
-  {/* === DROITE : Champions + kills + Logo === */}
-  <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, justifyContent: "flex-start" }}>
-
-    {/* Champions droite */}
-    <ChampionColumn
-      stats={rightStats} visibleEvents={visibleEvents}
-      matchSec={matchSec} teamNum={rightNum} side="right" tc={tc}
-    />
-
-    {/* Kills droite */}
-    <TimelineKillCounter value={rightKills} color="var(--danger)" />
-
-    {/* Logo + abbr */}
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flexShrink: 0 }}>
-      <TeamLogo teamId={rightId} abbr={rightAbbr} size={36} />
-      <span style={{ fontSize: 10, fontWeight: 700, color: "var(--danger)", letterSpacing: 1 }}>
-        {rightAbbr}
-      </span>
-    </div>
-  </div>
-
-</div>
-        {/* Objectifs : gauche | séparateur | droite */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ flex: 1, display: "flex", justifyContent: "flex-end" }}>
-            <ObjectivePips events={visibleEvents} teamNum={leftNum} />
+            <div className="broadcast-scoreline" aria-label={`Éliminations ${leftKills} à ${rightKills}`}>
+              <div className="broadcast-score-group broadcast-score-group-blue">
+                <TimelineKillCounter value={leftKills} color="var(--broadcast-blue)" />
+              </div>
+              <time>{fmtTime(matchSec)}</time>
+              <div className="broadcast-score-group broadcast-score-group-red">
+                <TimelineKillCounter value={rightKills} color="var(--broadcast-red)" />
+              </div>
+            </div>
+            {seriesLabel && <span className="broadcast-status broadcast-series">{seriesLabel}</span>}
           </div>
-          <div style={{ width: 1, height: 16, background: "rgba(255,255,255,0.1)" }} />
-          <div style={{ flex: 1, display: "flex", justifyContent: "flex-start" }}>
-            <ObjectivePips events={visibleEvents} teamNum={rightNum} />
+  
+          <div className="broadcast-side broadcast-side-red">
+            <div className="broadcast-team">
+              <TeamLogo teamId={team2Id} abbr={rightAbbr} size={22} />
+              <strong>{rightAbbr}</strong>
+            </div>
+            <div className="broadcast-metrics">
+              <span className="broadcast-gold" aria-label={`Or ${rightAbbr} : ${rightG}`}><Coins size={15} weight="fill" aria-hidden="true" />{goldSamples.length ? fmtGold(rightG) : "—"}</span>
+              <ObjectiveTotals events={visibleEvents} teamNum={rightNum} />
+            </div>
           </div>
-        </div>
-
-        {/* Contrôles playback */}
-        <div style={{ display: "flex", gap: 5, justifyContent: "center" }}>
-          {SPEEDS.map((s, i) => (
-            <button key={s.label}
-              onClick={() => { setSpeedIdx(i); if (!done) setPlaying(true); }}
-              style={{
-                padding: "3px 11px", borderRadius: 20, fontSize: 11, fontWeight: 700, cursor: "pointer",
-                border: `1px solid ${speedIdx === i ? "var(--amber)" : "rgba(255,255,255,0.14)"}`,
-                background: speedIdx === i ? "rgba(255,184,0,0.12)" : "transparent",
-                color: speedIdx === i ? "var(--amber)" : "var(--text-2)",
-                transition: "all 0.15s",
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
-          {!done && (
-            <button onClick={() => setPlaying(p => !p)}
-              style={{
-                padding: "3px 9px", borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                border: "1px solid rgba(255,255,255,0.14)", background: "transparent", color: "var(--text-2)",
-              }}
-            >
-              {playing ? "⏸" : "▶"}
-            </button>
-          )}
-          <button onClick={handleSkip} disabled={done}
-            style={{
-              padding: "3px 11px", borderRadius: 20, fontSize: 11, fontWeight: 700,
-              cursor: done ? "default" : "pointer",
-              border: "1px solid rgba(255,255,255,0.14)", background: "transparent",
-              color: done ? "rgba(255,255,255,0.2)" : "var(--text-2)",
-            }}
-          >
-            ⏭ Skip
-          </button>
-        </div>
-      
-
-      {/* ── ZONE 2 : Feed événements ──────────────────────────── */}
-      <div
-        ref={feedRef}
-        style={{
-          flex: 1, overflowY: "auto",
-          display: "flex", flexDirection: "column", gap: 3,
-          minHeight: 120, maxHeight: 260, paddingRight: 4,
-        }}
-      >
-        <AnimatePresence initial={false}>
-          {visibleEvents.map((item, i) => (
-            <TimelineEventRow
-              key={`${item.type}-${item.time}-${i}`}
-              item={item} tc={tc} tn={tn}
+          <div className="broadcast-objectives">
+            <div className="broadcast-objective-captures broadcast-objective-captures-blue">
+              <DrakeCaptures captures={capturedDrakes.filter(event => event.team === leftNum)} abbr={leftAbbr} />
+            </div>
+            <ObjectiveTracker events={visibleEvents} matchSec={matchSec} />
+            <div className="broadcast-objective-captures broadcast-objective-captures-red">
+              <DrakeCaptures captures={capturedDrakes.filter(event => event.team === rightNum)} abbr={rightAbbr} />
+            </div>
+          </div>
+        </header>
+        <TeamScoreboard
+          stats={leftStats} opponents={rightStats} abbr={leftAbbr} side="blue" teamNum={leftNum}
+          liveScore={liveScore} assistsAvailable={assistsAvailable}
+          deaths={leftDeaths}
+          done={done} matchSec={matchSec} endSec={endSec}
+        />
+        <div className="broadcast-map-cell">
+          <div className="broadcast-map" ref={mapRef}>
+            <MiniMap
+              leftStats={leftStats}
+              rightStats={rightStats}
+              leftNum={leftNum}
+              rightNum={rightNum}
+              visibleEvents={visibleEvents}
+              movementEvents={sortedEvents}
+              endSec={endSec}
+              matchSec={matchSec}
+              size={mapSize}
+              maxIconSize={50}
             />
-          ))}
-        </AnimatePresence>
-
-        {!done && playing && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 10px", color: "var(--text-2)", fontSize: 11 }}>
-            <motion.span animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 1.1, repeat: Infinity }}>●</motion.span>
-            Simulation en cours…
           </div>
-        )}
+        </div>
+        <TeamScoreboard
+          stats={rightStats} opponents={leftStats} abbr={rightAbbr} side="red" teamNum={rightNum}
+          liveScore={liveScore} assistsAvailable={assistsAvailable}
+          deaths={rightDeaths}
+          done={done} matchSec={matchSec} endSec={endSec}
+        />
+        {goldTimeline.length > 0 && <section className="broadcast-panel broadcast-economy" aria-label="Écart d’or">
+          <h3>Écart d’or <span className="broadcast-lead" data-side={goldLeader}>
+            {goldSamples.length === 0 ? "—" : goldDiff === 0 ? "Égalité" : `${goldLeader === "left" ? leftAbbr : rightAbbr} +${fmtGold(goldDiff)}`}
+          </span></h3>
+          <div className="broadcast-chart" role="group" aria-label="Revoir le match par minute">
+            {chartSamples.map((sample, index) => {
+              const delta = sample.g1 - sample.g2;
+              const minute = sample.minute ?? index;
+              const lead = delta === 0 ? "Égalité" : `${delta > 0 ? leftAbbr : rightAbbr} +${fmtGold(Math.abs(delta))}`;
+              const label = `${minute} min · ${lead}`;
+              return <button type="button" key={minute} className="broadcast-chart-slot" aria-label={label} title={label}
+                onClick={() => seek(minute * 60)}>
+                <i data-side={delta >= 0 ? "left" : "right"} style={{ height: `${Math.abs(delta) / goldScale * 50}%` }} />
+              </button>;
+            })}
+          </div>
+        </section>}
+
+        <section className="broadcast-panel broadcast-events">
+          <h3>Temps forts</h3>
+          {turningPoints.length > 0 && <div className="broadcast-turns" aria-label="Plus grands écarts d’or associés à un temps fort">
+            {turningPoints.map(({ event, swing }) => (
+              <button type="button" key={event.time} onClick={() => seek(parseSec(event.time))}
+                title={event.description} aria-label={`Revoir ${event.time} · ${event.description}`}>
+                {event.time} <span data-side={event.team === leftNum ? "left" : "right"} className="broadcast-lead">
+                  +{fmtGold(Math.abs(swing))}
+                </span>
+              </button>
+            ))}
+          </div>}
+          <div className="broadcast-feed" ref={feedRef} tabIndex={0} aria-label="Événements de la partie">
+            {visibleEvents.length === 0 && <p>En attente du premier événement</p>}
+            <AnimatePresence initial={false}>
+              {visibleEvents.map((item, index) => (
+                <TimelineEventRow
+                  key={`${item.type}-${item.time}-${index}`}
+                  item={item}
+                  tc={tc}
+                  tn={tn}
+                  drakeIndex={item.type === "drake" ? visibleEvents.slice(0, index).filter(event => event.type === "drake").length : null}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
+        </section>
+
+        <footer className="broadcast-transport">
+          <input type="range" min={0} max={endSec} value={matchSec} aria-label="Position dans le replay"
+            onChange={event => seek(Number(event.target.value))} />
+          <div className="broadcast-controls" role="group" aria-label="Lecture de la simulation">
+            {revealedEnd && endSec > 900 && <button type="button" onClick={() => seek(900)}>Revoir à 15 min</button>}
+            {!done && <button type="button" onClick={() => setPlaying(prev => !prev)}>{playing ? "Pause" : "Reprendre"}</button>}
+            {SPEEDS.map((speed, index) => (
+              <button type="button" key={speed.label} aria-pressed={speedIdx === index} disabled={done}
+                onClick={() => { setSpeedIdx(index); setPlaying(true); }}
+              >{speed.label}</button>
+            ))}
+            {done ? (
+              <motion.button type="button" className="btn-primary broadcast-result" onClick={onContinue}>
+                Voir le résultat final →
+              </motion.button>
+            ) : <button type="button" onClick={handleSkip}>Aller à la fin</button>}
+          </div>
+        </footer>
       </div>
-
-      {/* ── ZONE 3 : Scoreboard live (visible dès le début) ───── */}
-      <LiveScoreboard
-        leftStats={leftStats}
-        rightStats={rightStats}
-        leftAbbr={leftAbbr}
-        rightAbbr={rightAbbr}
-        visibleEvents={visibleEvents}
-        winnerTeam={winnerTeam}
-        leftNum={leftNum}
-        duration={duration}
-      />
-
-      {/* ── Bouton continuer ──────────────────────────────────── */}
-      {done && (
-        <motion.button
-          className="btn-primary"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          style={{ width: "100%", padding: 12, fontSize: 14, flexShrink: 0 }}
-          onClick={onContinue}
-        >
-          Voir le résultat final →
-        </motion.button>
-      )}
-    </div>
+    </section>
   );
 };
 

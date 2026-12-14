@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lightning, Check, Star, Globe } from "@phosphor-icons/react";
-import axios from "axios";
-import { API, PlayerImagesContext, toFlag, formatMoney } from "../shared";
+import { API_CLIENT, PlayerImagesContext, toFlag, formatMoney } from "../shared";
 import PlayerDetailModal from "./PlayerDetailModal";
+import { ATTRIBUTE_LABELS } from "./PlayerAttributes";
 
 const MAJOR_LEAGUES = ["LEC", "LCK", "LPL", "LCS", "CBLOL"];
 const LEAGUE_COLORS = {
@@ -14,12 +14,19 @@ const LEAGUE_COLORS = {
   CBLOL: "#00c853",
 };
 const LEAGUE_FLAGS = { LEC: "🇪🇺", LCK: "🇰🇷", LPL: "🇨🇳", LCS: "🇺🇸", CBLOL: "🇧🇷" };
+const SOURCE_LABELS = {
+  catalogue: "Catalogue compétitif",
+  generated: "Prospect généré par le jeu",
+  unknown: "Origine non renseignée",
+};
 
-const ScoutingPage = ({ userTeam, onSignPlayer }) => {
+const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect }) => {
   const playerImages = React.useContext(PlayerImagesContext);
   const [allPlayers, setAllPlayers] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [positionFilter, setPositionFilter] = useState("ALL");
+  const [replacementMode, setReplacementMode] = useState("");
+  const [replacements, setReplacements] = useState(null);
   const [majorLeague, setMajorLeague] = useState("ALL");
   const [subLeagueFilter, setSubLeagueFilter] = useState("ALL");
   const [selectedPlayer, setSelectedPlayer] = useState(null);
@@ -27,17 +34,64 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
   const [sortBy, setSortBy] = useState("rating");
   const [sortDir, setSortDir] = useState("desc");
   const [activeLeague, setActiveLeague] = useState("LEC");
+  const [watchlist, setWatchlist] = useState([]);
+  const [watchOnly, setWatchOnly] = useState(false);
+  const [watchPending, setWatchPending] = useState(false);
+  const [watchError, setWatchError] = useState("");
+  const [signError, setSignError] = useState("");
+  const [affordableOnly, setAffordableOnly] = useState(false);
+  const [upgradeOnly, setUpgradeOnly] = useState(false);
+  const [origin, setOrigin] = useState("all");
+  const [signing, setSigning] = useState(false);
+  const [reportPending, setReportPending] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState("");
+  const starters = useMemo(() => new Map(
+    (userTeam.players || []).filter(player => player.is_starter).map(player => [player.position, player])
+  ), [userTeam.players]);
 
   useEffect(() => {
-    axios.get(API + "/game/state")
+    setReplacements(null);
+    if (!replacementMode || positionFilter === "ALL") return;
+    let active = true;
+    API_CLIENT.get("/scouting/replacements", { params: { position: positionFilter, mode: replacementMode } })
+      .then(({ data }) => { if (active) setReplacements(data); })
+      .catch(() => { if (active) setReplacements({ error: true, players: [] }); });
+    return () => { active = false; };
+  }, [positionFilter, replacementMode, userTeam.players]);
+
+  useEffect(() => {
+    if (!focusedProspect || !allPlayers.length) return;
+    setSelectedPlayer(allPlayers.find(player => player.id === focusedProspect) || null);
+  }, [focusedProspect, allPlayers]);
+
+  useEffect(() => {
+    API_CLIENT.get("/game/state")
       .then(r => setActiveLeague(r.data.league || "LEC"))
       .catch(() => {});
     loadPlayers();
+    API_CLIENT.get("/scouting/watchlist")
+      .then(({ data }) => setWatchlist(data))
+      .catch(() => setWatchError("Impossible de charger la liste de suivi."));
   }, []);
+
+  const toggleWatch = async (player) => {
+    setWatchPending(true);
+    setWatchError("");
+    try {
+      const { data } = await API_CLIENT.put(`/scouting/watchlist/${encodeURIComponent(player.id)}`, null, {
+        params: { followed: !watchlist.includes(player.id) },
+      });
+      setWatchlist(data);
+    } catch {
+      setWatchError("Impossible de modifier la liste de suivi.");
+    } finally {
+      setWatchPending(false);
+    }
+  };
 
   const loadPlayers = async () => {
     try {
-      const response = await axios.get(API + "/scouting/all");
+      const response = await API_CLIENT.get("/scouting/all");
       setAllPlayers(response.data);
     } catch (e) {
       console.error("Error loading scouting players:", e);
@@ -47,10 +101,12 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
   };
 
   const handleSign = async (player) => {
+    setSignError("");
+    setSigning(true);
     try {
-      const response = await axios.post(API + "/scouting/sign", {
+      const response = await API_CLIENT.post("/scouting/sign", {
         player_id: player.id,
-        offered_salary: Math.round(player.transfer_value * 0.1)
+        offered_salary: player.asking_salary
       });
       if (response.data.success) {
         setAllPlayers(prev => prev.filter(p => p.id !== player.id));
@@ -58,7 +114,23 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
         onSignPlayer && onSignPlayer(response.data.player);
       }
     } catch (e) {
-      console.error("Error signing player:", e);
+      setSignError(e.response?.data?.detail || "Impossible de recruter ce joueur.");
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const requestReport = async (player) => {
+    setReportPending(true);
+    setReportFeedback("");
+    try {
+      const { data } = await API_CLIENT.post(`/scouting/reports/${encodeURIComponent(player.id)}`);
+      setReportFeedback(data.created ? "Rapport envoyé dans ta boîte mail." : "Ce rapport est déjà dans ta boîte mail.");
+      onReportCreated?.();
+    } catch (error) {
+      setReportFeedback(error.response?.data?.detail || "Impossible de créer le rapport.");
+    } finally {
+      setReportPending(false);
     }
   };
 
@@ -83,19 +155,32 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
   };
 
   const filteredPlayers = useMemo(() => {
-    const term = searchTerm.toLowerCase();
+    const normalize = value => String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+    const term = normalize(searchTerm.trim());
     let list = allPlayers.filter(p => {
       if (positionFilter !== "ALL" && p.position !== positionFilter) return false;
       if (majorLeague !== "ALL" && p.scouting_for !== majorLeague) return false;
       if (subLeagueFilter !== "ALL" && p.league !== subLeagueFilter) return false;
-      if (term && !p.name.toLowerCase().includes(term)) return false;
+      if (term && ![p.name, p.current_team, p.league, ...(p.nationalities || [])]
+        .some(value => normalize(value).includes(term))) return false;
+      if (watchOnly && !watchlist.includes(p.id)) return false;
+      if (origin !== "all" && (p.scouting_evidence?.source || "unknown") !== origin) return false;
+      if (affordableOnly && p.budget_required > userTeam.budget) return false;
+      const starter = starters.get(p.position);
+      if (upgradeOnly && starter && p.rating <= starter.rating) return false;
       return true;
     });
+    if (replacementMode && positionFilter !== "ALL") {
+      const byId = new Map(list.map(player => [player.id, player]));
+      return (replacements?.players || []).filter(entry => byId.has(entry.id))
+        .map(entry => ({ ...byId.get(entry.id), replacement: entry }));
+    }
     return [...list].sort((a, b) => {
       const va = a[sortBy] ?? 0, vb = b[sortBy] ?? 0;
-      return sortDir === "asc" ? (va > vb ? 1 : -1) : (va < vb ? 1 : -1);
+      return (sortDir === "asc" ? va - vb : vb - va) || a.name.localeCompare(b.name);
     });
-  }, [allPlayers, searchTerm, positionFilter, majorLeague, subLeagueFilter, sortBy, sortDir]);
+  }, [allPlayers, searchTerm, positionFilter, majorLeague, subLeagueFilter, sortBy, sortDir,
+    watchOnly, watchlist, affordableOnly, upgradeOnly, starters, userTeam.budget, origin, replacementMode, replacements]);
 
   const getPotentialColor = (potential) => {
     if (potential >= 90) return "var(--success)";
@@ -116,10 +201,10 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
     { key: null,             label: "Joueur",     sortable: false },
     { key: "position",       label: "Pos",        sortable: false },
     { key: "age",            label: "Âge",        sortable: true  },
-    { key: "rating",         label: "Rating",     sortable: true  },
+    { key: "rating",         label: "Note globale", sortable: true },
     { key: "potential",      label: "Potentiel",  sortable: true  },
     { key: "league",         label: "Ligue",      sortable: false },
-    { key: "transfer_value", label: "Coût",       sortable: true  },
+    { key: "asking_price", label: "Coût",       sortable: true  },
   ];
 
   const SortIcon = ({ col }) => {
@@ -138,8 +223,25 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
           <p style={{ color: "var(--text-2)", fontSize: 13 }}>
             {allPlayers.length} joueurs disponibles · Les joueurs internationaux coûtent 2× plus cher
           </p>
+          <label>
+            <input type="checkbox" checked={watchOnly} onChange={event => setWatchOnly(event.target.checked)} />
+            Joueurs suivis
+          </label>
+          {watchError && <p role="alert">{watchError}</p>}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+            <label><input type="checkbox" checked={affordableOnly}
+              onChange={event => setAffordableOnly(event.target.checked)} /> Dans mon budget</label>
+            <label><input type="checkbox" checked={upgradeOnly}
+              onChange={event => setUpgradeOnly(event.target.checked)} /> Renforts selon la note ou poste vacant</label>
+            <label>Origine{" "}
+              <select value={origin} onChange={event => setOrigin(event.target.value)}>
+                <option value="all">Toutes</option>
+                {Object.entries(SOURCE_LABELS).map(([source, label]) => <option value={source} key={source}>{label}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: "var(--surface-1)", borderRadius: 4, fontSize: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: "var(--surface-1)", borderRadius: "var(--radius-sm)", fontSize: 12 }}>
           <Globe size={14} style={{ color: "var(--text-2)" }} />
           <span style={{ color: "var(--text-2)" }}>Ligue active :</span>
           <span style={{ fontWeight: 700, color: LEAGUE_COLORS[activeLeague] || "var(--accent)" }}>{activeLeague}</span>
@@ -168,12 +270,12 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
                 border: `1px solid ${isSelected ? color : "var(--border)"}`,
                 background: isSelected ? `${color}22` : "var(--surface-1)",
                 color: isSelected ? color : "var(--text-2)",
-                borderRadius: 2, cursor: "pointer",
+                borderRadius: "var(--radius-xs)", cursor: "pointer",
                 transition: "all 0.15s ease"
               }}
             >
               {LEAGUE_FLAGS[ml]} {ml}
-              {isActive && <span style={{ marginLeft: 6, fontSize: 9, background: color, color: "#000", borderRadius: 2, padding: "1px 4px" }}>HOME</span>}
+              {isActive && <span style={{ marginLeft: 6, fontSize: 9, background: color, color: "#000", borderRadius: "var(--radius-xs)", padding: "1px 4px" }}>HOME</span>}
             </button>
           );
         })}
@@ -183,12 +285,13 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
       <div style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <input
           type="text"
-          placeholder="Rechercher un joueur..."
+          aria-label="Rechercher par joueur, équipe, ligue ou code pays"
+          placeholder="Joueur, équipe, ligue, code pays"
           value={searchTerm}
           onChange={e => setSearchTerm(e.target.value)}
           style={{
             background: "var(--surface-1)", border: "1px solid var(--border)",
-            padding: "10px 14px", color: "white", borderRadius: 2, width: 220
+            padding: "10px 14px", color: "var(--text-1)", borderRadius: "var(--radius-xs)", width: 220
           }}
         />
         <div style={{ display: "flex", gap: 6 }}>
@@ -205,6 +308,17 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
       </div>
 
       {/* Sub-league filter (only when major league is selected) */}
+      <label style={{ display: "block", marginBottom: 10 }}>Comparaison au titulaire {" "}
+        <select value={replacementMode} onChange={event => setReplacementMode(event.target.value)}>
+          <option value="">Tous les prospects</option><option value="similar">Profil similaire</option>
+          <option value="gap">Combler les points faibles du titulaire</option>
+        </select>
+      </label>
+      {replacementMode && <p role="status" style={{ marginBottom: 10 }}>
+        {positionFilter === "ALL" ? "Choisis le poste à comparer." : replacements?.error ? "Comparaison indisponible."
+          : !replacements ? "Comparaison des profils…" : replacements.incumbent
+            ? `Comparaison avec ${replacements.incumbent}. Prospects à portée du budget en premier.` : "Aucun titulaire à ce poste."}
+      </p>}
       {majorLeague !== "ALL" && subLeagues.length > 2 && (
         <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
           {subLeagues.map(sl => (
@@ -215,6 +329,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
                 border: `1px solid ${subLeagueFilter === sl ? LEAGUE_COLORS[majorLeague] : "var(--border)"}`,
                 background: subLeagueFilter === sl ? `${LEAGUE_COLORS[majorLeague]}22` : "var(--surface-1)",
                 color: subLeagueFilter === sl ? LEAGUE_COLORS[majorLeague] : "var(--text-2)",
+                borderRadius: "var(--radius-xs)",
               }}
             >
               {sl === "ALL" ? "Toutes sous-ligues" : sl}
@@ -224,8 +339,8 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
       )}
 
       {/* Table */}
-      <div className="card" style={{ overflow: "hidden" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 60px 50px 70px 90px 100px 100px", padding: "10px 16px", background: "var(--bg)", fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 600, textTransform: "uppercase", color: "var(--text-2)", fontSize: 12 }}>
+      <div className="card scouting-table" role="region" aria-label="Liste des joueurs à observer" tabIndex={0}>
+        <div className="scouting-table-row scouting-table-heading">
           {cols.map(col => (
             <span key={col.label}
               onClick={col.sortable ? () => handleSort(col.key) : undefined}
@@ -244,20 +359,22 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
           const imgUrl = playerImages[player.name.toLowerCase()];
           const isIntl = player.international;
           const leagueColor = LEAGUE_COLORS[player.scouting_for] || "var(--text-2)";
-          const displayCost = isIntl ? player.transfer_value * 2 : player.transfer_value;
+          const displayCost = player.asking_price;
 
           return (
-            <motion.div key={player.id}
+            <motion.div key={player.id} className="scouting-table-row scouting-table-player"
               style={{
-                display: "grid", gridTemplateColumns: "1fr 60px 50px 70px 90px 100px 100px",
-                padding: "10px 16px", borderBottom: "1px solid var(--border)",
-                alignItems: "center", cursor: "pointer",
                 borderLeft: isIntl ? `2px solid ${leagueColor}` : "2px solid transparent"
               }}
               whileHover={{ background: "var(--surface-2)" }}
-              onClick={() => setSelectedPlayer(player)}
+              onClick={() => { setSignError(""); setReportFeedback(""); setSelectedPlayer(player); }}
             >
               <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button type="button" className="btn-secondary" disabled={watchPending}
+                  aria-label={`Suivre ${player.name}`} aria-pressed={watchlist.includes(player.id)}
+                  onClick={event => { event.stopPropagation(); toggleWatch(player); }}>
+                  <Star size={15} weight={watchlist.includes(player.id) ? "fill" : "regular"} />
+                </button>
                 <span style={{ width: 32, height: 32, borderRadius: "50%", overflow: "hidden", flexShrink: 0, background: "var(--surface-1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700 }}>
                   {imgUrl
                     ? <img loading="lazy" src={imgUrl} alt={player.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.currentTarget.style.display="none"; }} />
@@ -266,12 +383,21 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
                 </span>
                 <span>
                   <span style={{ fontWeight: 600 }}>{player.name}</span>
-                  <span style={{ fontSize: 14, marginLeft: 6 }}>{toFlag(player.nationality)}</span>
+                  {player.replacement && <small style={{ display: "block" }}>
+                    {player.replacement.games} p. · {Object.entries(player.replacement.differences)
+                      .filter(([, gap]) => gap !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
+                      .map(([key, gap]) => `${ATTRIBUTE_LABELS[key]} ${gap > 0 ? "+" : ""}${gap}`).join(" · ") || "Profil proche"}
+                  </small>}
+                  {player.nationalities?.length > 0 && <span style={{ fontSize: 14, marginLeft: 6 }}
+                    title={player.nationalities.join(", ")}>{player.nationalities.map(toFlag).join(" ")}</span>}
                 </span>
               </span>
               <span className={"pos-badge pos-" + player.position} style={{ fontSize: 10 }}>{player.position}</span>
               <span className="font-stats">{player.age}</span>
-              <span className="font-stats" style={{ fontWeight: 700, color: "var(--accent)" }}>{player.rating}</span>
+              <span className="font-stats" style={{ fontWeight: 700, color: "var(--accent)" }}
+                title={player.attribute_profile?.opponent_games ? `Note brute ${player.attribute_profile.rating_raw} · correction adversaires ${player.attribute_profile.opponent_adjustment}` : undefined}>
+                {player.rating}
+              </span>
               <span className="font-stats" style={{ fontWeight: 700, color: getPotentialColor(player.potential) }}>
                 {player.potential}{player.potential >= 90 && <Star size={12} weight="fill" style={{ marginLeft: 4 }} />}
               </span>
@@ -293,8 +419,11 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
       <AnimatePresence>
         {selectedPlayer && (() => {
           const sp = selectedPlayer;
-          const displayCost = sp.international ? sp.transfer_value * 2 : sp.transfer_value;
-          const canAfford = displayCost <= userTeam.budget;
+          const displayCost = sp.asking_price;
+          const canAfford = sp.budget_required <= userTeam.budget;
+          const starter = starters.get(sp.position);
+          const delta = starter ? sp.rating - starter.rating : null;
+          const evidence = sp.scouting_evidence || { source: "unknown" };
           const leagueColor = LEAGUE_COLORS[sp.scouting_for] || "var(--accent)";
           return (
             <PlayerDetailModal
@@ -303,15 +432,38 @@ const ScoutingPage = ({ userTeam, onSignPlayer }) => {
               actions={
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {sp.international && (
-                    <div style={{ padding: "8px 12px", background: `${leagueColor}18`, border: `1px solid ${leagueColor}55`, borderRadius: 3, fontSize: 12, color: leagueColor }}>
+                    <div style={{ padding: "8px 12px", background: `${leagueColor}18`, border: `1px solid ${leagueColor}55`, borderRadius: "var(--radius-xs)", fontSize: 12, color: leagueColor }}>
                       <strong>Joueur international</strong> ({sp.scouting_for}) — coût ×2 : {formatMoney(displayCost)} EUR
                     </div>
                   )}
+                  <section aria-label="Comparaison avec le titulaire">
+                    <strong>{starter ? `Face à ${starter.name} (${starter.rating})` : "Aucun titulaire à ce poste"}</strong>
+                    <p>Note de jeu {sp.rating} · Potentiel {sp.potential ?? "inconnu"}
+                      {delta !== null && ` · Écart ${delta >= 0 ? "+" : ""}${delta}`}</p>
+                    {sp.attribute_profile && <p>Note calculée sur {sp.attribute_profile.games} parties · {sp.attribute_profile.source}</p>}
+                  </section>
+                  <p>{SOURCE_LABELS[evidence.source]}
+                    {evidence.season && ` · ${evidence.league} ${evidence.season}`}
+                    {evidence.games != null && ` · ${evidence.games} matchs dans l’échantillon`}
+                  </p>
+                  <p>{sp.nationalities?.length
+                    ? `Nationalité : ${sp.nationalities.map(code => `${toFlag(code)} ${code}`).join(" / ")}`
+                    : "Nationalité non renseignée"}
+                    {sp.nationality_source && <> · <a href={sp.nationality_source} target="_blank" rel="noreferrer">Source</a></>}
+                  </p>
+                  <div>
+                    <p>Indemnité {formatMoney(displayCost)} · Salaire {formatMoney(sp.asking_salary)}/an</p>
+                    <p>Coût sur 2 ans {formatMoney(sp.contract_total)} · Trésorerie requise {formatMoney(sp.budget_required)}</p>
+                  </div>
+                  <button type="button" className="btn-secondary" disabled={reportPending}
+                    onClick={() => requestReport(sp)}>Recevoir un rapport</button>
+                  {reportFeedback && <p role="status">{reportFeedback}</p>}
+                  {signError && <p role="alert">{signError}</p>}
                   <button
                     className="btn-primary"
                     style={{ width: "100%", opacity: canAfford ? 1 : 0.5 }}
                     onClick={() => handleSign(sp)}
-                    disabled={!canAfford}
+                    disabled={!canAfford || signing}
                     data-testid="sign-player-btn"
                   >
                     <Check size={18} style={{ marginRight: 8 }} />

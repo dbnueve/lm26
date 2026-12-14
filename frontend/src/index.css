@@ -1,8 +1,9 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap');
 
 /* ============================================================
    DESIGN TOKENS — Direction B "Dark Premium"
@@ -11,19 +12,21 @@
 
 :root {
   /* Backgrounds */
-  --bg:           #111318;
-  --surface-1:    #1C1F26;
-  --surface-2:    #252830;
-  --surface-3:    #2E3340;
+  --bg:           #0b1018;
+  --surface-1:    #121a27;
+  --surface-2:    #192335;
+  --surface-3:    #223047;
+  --bg-card:      var(--surface-1);
 
   /* Accent principal */
-  --accent:         #5B8AF5;
-  --accent-hover:   #7AA0F7;
-  --accent-dim:     rgba(91, 138, 245, 0.12);
-  --accent-border:  rgba(91, 138, 245, 0.25);
+  --accent:         #d9fa66;
+  --accent-hover:   #e6ff99;
+  --accent-dim:     rgba(217, 250, 102, 0.10);
+  --accent-border:  rgba(217, 250, 102, 0.32);
+  --accent-ink:     #18220c;
 
   /* Amber (contrats, argent, warnings) */
-  --amber:        #F0A500;
+  --amber:        #f4bc65;
   --amber-dim:    rgba(240, 165, 0, 0.12);
   --amber-border: rgba(240, 165, 0, 0.25);
 
@@ -44,12 +47,12 @@
 
   /* Texte */
   --text-1:    #F1F5F9;
-  --text-2:    #64748B;
-  --text-3:    #94A3B8;
+  --text-2:    #9baac0;
+  --text-3:    #c0cbd9;
 
   /* Bordures */
-  --border:        rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --border:        #29364a;
+  --border-strong: #3a4b64;
 
   /* Radius */
   --radius-xs: 4px;
@@ -62,7 +65,7 @@
   --shadow-sm:    0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow:       0 4px 12px rgba(0, 0, 0, 0.5);
   --shadow-lg:    0 8px 24px rgba(0, 0, 0, 0.6);
-  --shadow-accent: 0 4px 16px rgba(91, 138, 245, 0.35);
+  --shadow-accent: 0 3px 14px rgba(217, 250, 102, 0.12);
   --shadow-amber:  0 2px 8px rgba(240, 165, 0, 0.25);
 
   /* Transitions */
@@ -77,20 +80,17 @@
   --card-foreground:     213 31% 95%;
   --popover:             222 20% 13%;
   --popover-foreground:  213 31% 95%;
-  --primary:             225 87% 64%;
-  --primary-foreground:  0 0% 100%;
+  --primary:             73 94% 69%;
+  --primary-foreground:  87 48% 9%;
   --secondary:           222 15% 18%;
   --secondary-foreground:213 20% 70%;
   --muted:               222 15% 18%;
   --muted-foreground:    215 16% 57%;
-  --accent:              222 15% 20%;
   --accent-foreground:   213 31% 95%;
   --destructive:         0 70% 70%;
   --destructive-foreground: 0 0% 100%;
-  --border:              222 15% 18%;
   --input:               222 15% 18%;
   --ring:                225 87% 64%;
-  --radius:              0.5rem;
 
   --chart-1: 225 87% 64%;
   --chart-2: 38 95% 47%;
@@ -110,7 +110,8 @@
 }
 
 body {
-  font-family: 'DM Sans', 'Twemoji Country Flags', sans-serif;
+  font-family: 'Inter', 'Twemoji Country Flags', sans-serif;
+  color-scheme: dark;
   background-color: var(--bg);
   color: var(--text-1);
   min-height: 100vh;
@@ -134,7 +135,7 @@ body {
    ============================================================ */
 
 .font-heading {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -182,7 +183,7 @@ body {
 
 .btn-primary {
   background: var(--accent);
-  color: white;
+  color: var(--accent-ink);
   border: none;
   padding: 7px 18px;
   font-family: 'DM Sans', sans-serif;
@@ -197,7 +198,7 @@ body {
 
 .btn-primary:hover {
   background: var(--accent-hover);
-  box-shadow: 0 4px 20px rgba(91, 138, 245, 0.5);
+  box-shadow: var(--shadow-accent);
   transform: translateY(-1px);
 }
 

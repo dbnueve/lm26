@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { X, Star } from "@phosphor-icons/react";
+import { ChartBar, Shield, Sword } from "@phosphor-icons/react";
 import { PlayerImagesContext, toFlag, formatMoney } from "../shared";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
+import PlayerAttributes from "./PlayerAttributes";
+import { ProfileHero, ProfileNav, ProfileTotals } from "./DetailProfile";
 
 // ─── Shared PlayerDetailModal ────────────────────────────────────────────────
 // Used in Scouting, Roster, Negotiations and Dashboard.
@@ -12,30 +14,30 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
   const [tab, setTab] = useState("overview");
   if (!player) return null;
 
+  const yearlyPool = Object.entries(player.champion_pool_year_stats ?? {});
+  const simulatedSeason = player.champion_pool_year > 2026;
+  const showYearlyPool = simulatedSeason || yearlyPool.length > 0;
+  const pool = showYearlyPool ? yearlyPool : (player.champion_pool ?? [])
+    .map(champion => [champion, { games: player.champion_pool_games?.[champion] }]);
+  const poolLabel = showYearlyPool
+    ? `Pool ${player.champion_pool_year} · ${simulatedSeason ? "Matchs de la sauvegarde" : "Matchs pros · Oracle’s Elixir"}`
+    : { Simulation: "Pool simulé", "Oracle's Elixir": "Pool récent · Matchs pros · Oracle’s Elixir" }[player.champion_pool_source];
+
   const imgUrl = playerImages[player.name.toLowerCase()];
-  const getPotentialColor = (v) => v >= 90 ? "var(--success)" : v >= 80 ? "var(--amber)" : "var(--text-2)";
   const teamLabel = player.current_team || player.team_abbr || "";
   const leagueLabel = player.league || "";
 
-  const attrs = [
-    { label: "Mécanique",   key: "mechanics",  color: "var(--accent)" },
-    { label: "Game Sense",  key: "game_sense", color: "#a78bfa" },
-    { label: "Teamwork",    key: "teamwork",   color: "var(--amber)" },
-    { label: "Clutch",      key: "clutch",     color: "#f59e0b" },
-    { label: "Consistance", key: "consistency",color: "#34d399" },
-    { label: "Perf moy.",   key: "avg_perf",   color: "#60a5fa" },
-  ];
 
   const tabs = [
-    { id: "overview",  label: "Aperçu" },
-    { id: "stats",     label: "Stats" },
-    { id: "champions", label: "Champions" },
+    { id: "overview",  label: "Aperçu", Icon: Shield },
+    { id: "stats",     label: "Stats", Icon: ChartBar },
+    { id: "champions", label: "Champions", Icon: Sword },
   ];
 
-  const sigChamp = player.champion_pool?.[0];
+  const sigChamp = player.champion_signature;
   const sigSplashKey = sigChamp ? toDDragonKey(sigChamp) : null;
   const splashUrl = sigSplashKey
-    ? `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${sigSplashKey}_0.jpg`
+    ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${sigSplashKey}_0.jpg`
     : null;
 
   return (
@@ -45,75 +47,26 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
       onClick={onClose}
     >
       <motion.div
+        className="analysis-profile detail-profile-player" role="dialog" aria-modal="true" aria-label={`Fiche ${player.name}`}
         initial={{ scale: 0.92, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.92, opacity: 0, y: 20 }}
         onClick={e => e.stopPropagation()}
-        style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 4, width: 560, maxWidth: "95vw", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}
       >
-        {/* Hero banner with optional splash background */}
-        <div style={{ position: "relative", background: "linear-gradient(135deg, var(--surface-1) 0%, #1a1a2e 100%)", padding: "24px 24px 0", borderBottom: "1px solid var(--border)", overflow: "hidden" }}>
-          
-          <div style={{ position: "relative", zIndex: 1 }}>
-            <button onClick={onClose} style={{ position: "absolute", top: 0, right: 0, background: "none", border: "none", color: "var(--text-2)", cursor: "pointer", padding: 4 }}>
-              <X size={20} />
-            </button>
-            <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
-              <div style={{ width: 72, height: 72, borderRadius: "50%", overflow: "hidden", flexShrink: 0, background: "var(--surface-1)", border: "2px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, fontWeight: 700, color: "var(--accent)" }}>
-                {imgUrl
-                  ? <img loading="lazy" src={imgUrl} alt={player.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.currentTarget.style.display = "none"; }} />
-                  : player.name.substring(0, 2).toUpperCase()
-                }
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
-                  <span className="font-heading" style={{ fontSize: 22, fontWeight: 700 }}>{player.name}</span>
-                  <span style={{ fontSize: 18 }}>{toFlag(player.nationality)}</span>
-                  <span className={"pos-badge pos-" + player.position} style={{ fontSize: 11 }}>{player.position}</span>
-                </div>
-                <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 10 }}>
-                  {teamLabel}{leagueLabel ? ` · ${leagueLabel}` : ""} · {player.age} ans
-                </div>
-                <div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
-                  {[
-                    { label: "Rating",    value: player.rating,                   color: "var(--accent)" },
-                    { label: "Potentiel", value: player.potential,                color: getPotentialColor(player.potential), star: player.potential >= 90 },
-                    { label: "KDA",       value: player.kda?.toFixed(2) ?? "—",   color: "var(--amber)" },
-                    { label: "CS/min",    value: player.cs_min?.toFixed(1) ?? "—",color: "#60a5fa" },
-                  ].map(({ label, value, color, star }) => (
-                    <div key={label}>
-                      <div style={{ fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: 1 }}>{label}</div>
-                      <div className="font-stats" style={{ fontSize: 30, fontWeight: 700, color, lineHeight: 1, display: "flex", alignItems: "center", gap: 4 }}>
-                        {value}{star && <Star size={14} weight="fill" />}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Tab bar */}
-            <div style={{ display: "flex", gap: 0, marginTop: 20 }}>
-              {tabs.map(t => (
-                <button key={t.id} onClick={() => setTab(t.id)} style={{
-                  padding: "8px 18px", fontSize: 13, fontWeight: 600,
-                  background: "transparent", border: "none", cursor: "pointer",
-                  color: tab === t.id ? "var(--accent)" : "var(--text-2)",
-                  borderBottom: tab === t.id ? "2px solid var(--accent)" : "2px solid transparent",
-                  transition: "all 0.15s",
-                }}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 18 }}>
+        <ProfileHero title={player.name} image={splashUrl} onClose={onClose}
+          subtitle={[toFlag(player.nationality), player.position, teamLabel, leagueLabel, player.age != null && `${player.age} ans`].filter(Boolean).join(" · ")}
+          avatar={<span className="detail-profile-avatar">{player.name.slice(0, 2).toUpperCase()}
+            {imgUrl && <img loading="lazy" src={imgUrl} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+          </span>} />
+        <div className="champion-profile-content detail-profile-player-content">
+          <ProfileTotals items={[["Note globale", `${player.rating}/100`, true], ["Potentiel", player.potential],
+            ["KDA", player.kda?.toFixed(2)], ["CS/min", player.cs_min?.toFixed(1)]]} />
+          <ProfileNav label="Rubriques de la fiche joueur" tabs={tabs} active={tab} onChange={setTab} />
 
           {/* ── OVERVIEW TAB ─────────────────────────────────────────────────── */}
           {tab === "overview" && (
             <>
+              <PlayerAttributes player={player} />
               {/* Morale + Fatigue */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 {[
@@ -131,31 +84,6 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                     </div>
                   </div>
                 ))}
-              </div>
-
-              {/* Attributs */}
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, color: "var(--text-2)", marginBottom: 12 }}>Attributs</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 24px" }}>
-                  {attrs.map(({ label, key, color }) => {
-                    const val = player[key] ?? 0;
-                    const pct = key === "avg_perf"
-                      ? Math.min(100, Math.max(0, val * 10))
-                      : Math.min(100, Math.max(0, ((val - 50) / 50) * 100));
-                    return (
-                      <div key={key}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-                          <span style={{ fontSize: 12, color: "var(--text-2)" }}>{label}</span>
-                          <span className="font-stats" style={{ fontSize: 12, fontWeight: 700, color }}>{val}</span>
-                        </div>
-                        <div style={{ height: 4, background: "var(--border)", borderRadius: 2 }}>
-                          <motion.div initial={{ width: 0 }} animate={{ width: pct + "%" }} transition={{ duration: 0.5, ease: "easeOut" }}
-                            style={{ height: "100%", borderRadius: 2, background: color }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
 
               {/* Performance tiles */}
@@ -184,6 +112,9 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                   <div>
                     <div style={{ fontSize: 11, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: 1 }}>Champion signature</div>
                     <div style={{ fontWeight: 700, fontSize: 16 }}>{sigChamp}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-2)" }}>
+                      {player.champion_signature_games} {player.champion_signature_games === 1 ? "partie" : "parties"} au poste {player.position}
+                    </div>
                   </div>
                 </div>
               )}
@@ -271,14 +202,19 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
           {/* ── CHAMPIONS TAB ────────────────────────────────────────────────── */}
           {tab === "champions" && (
             <>
-              {player.champion_pool?.length > 0 ? (
+              {poolLabel && (
+                <p style={{ color: "var(--text-2)", marginBottom: 10 }}>
+                  {poolLabel}
+                </p>
+              )}
+              {pool.length > 0 ? (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                  {player.champion_pool.map((champ, i) => {
+                  {pool.map(([champ, { games, winrate, kda }], i) => {
                     const key = toDDragonKey(champ);
-                    const playRate = i === 0 ? "Signature" : i === 1 ? "Fréquent" : i === 2 ? "Régulier" : "Occasionnel";
+                    const playRate = games ? `${games} match${games === 1 ? "" : "s"}` : null;
                     const rateColor = i === 0 ? "var(--amber)" : i === 1 ? "var(--accent)" : "var(--text-2)";
                     return (
-                      <div key={i} style={{ background: "var(--surface-1)", borderRadius: 6, overflow: "hidden", border: "1px solid var(--border)" }}>
+                      <div key={champ} style={{ background: "var(--surface-1)", borderRadius: 6, overflow: "hidden", border: "1px solid var(--border)" }}>
                         <div style={{ position: "relative", height: 90, overflow: "hidden" }}>
                           <img loading="lazy"
                             src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${key}_0.jpg`}
@@ -297,6 +233,11 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                         <div style={{ padding: "8px 10px" }}>
                           <div style={{ fontWeight: 700, fontSize: 13 }}>{champ}</div>
                           <div style={{ fontSize: 11, color: rateColor, marginTop: 2 }}>{playRate}</div>
+                          {showYearlyPool && (
+                            <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>
+                              Victoires {winrate == null ? "—" : `${winrate.toLocaleString("fr-FR")} %`} · K/D/A {kda == null ? "—" : kda.toLocaleString("fr-FR")}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -304,7 +245,7 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                 </div>
               ) : (
                 <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-2)" }}>
-                  Aucun champion enregistré
+                  {simulatedSeason ? "Aucune partie jouée cette saison" : "Aucun champion enregistré"}
                 </div>
               )}
 

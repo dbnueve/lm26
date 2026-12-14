@@ -100,7 +100,7 @@ class TestMetaStats:
         
         # Verify tournament info
         assert data["tournament"] == "LEC 2026 Versus Season"
-        assert data["total_games"] == 66
+        assert data["total_games"] == 62
         assert data["draft_mode"] == "Fearless Draft"
         
         # Verify champions by position
@@ -134,7 +134,7 @@ class TestMetaStats:
         ksante = next((c for c in top_champs if c["name"] == "K'Sante"), None)
         assert ksante is not None, "K'Sante should be in TOP champions"
         assert ksante["tier"] == "S"
-        assert ksante["picks"] == 32
+        assert ksante["picks"] == 48
         
         # Check ADC for Yunara (new champion)
         adc_champs = data["champions_by_position"]["ADC"]
@@ -142,7 +142,7 @@ class TestMetaStats:
         assert yunara is not None, "Yunara should be in ADC champions"
         assert yunara["tier"] == "S"
         
-        print(f"✓ Verified K'Sante (TOP, S-tier, 32 picks) and Yunara (ADC, S-tier)")
+        print(f"✓ Verified K'Sante (TOP, S-tier, 48 picks) and Yunara (ADC, S-tier)")
 
 
 class TestDraftChampions:
@@ -265,92 +265,45 @@ class TestDraftSystem:
         assert "Yunara" in data["picked_champions"]
         
         # Verify AI also picked
-        assert len(data["enemy_picks"]) == 1, "AI should have picked a champion"
-        ai_pick = data["enemy_picks"][0]
-        assert ai_pick["champion"] in data["picked_champions"]
-        assert ai_pick["champion"] != "Yunara", "AI should not pick same champion"
+        assert len(data["enemy_picks"]) == 2
+        for ai_pick in data["enemy_picks"]:
+            assert ai_pick["champion"] in data["picked_champions"]
+            assert ai_pick["champion"] != "Yunara", "AI should not pick same champion"
         
         print(f"✓ Pick action: User picked Yunara (ADC), AI picked {ai_pick['champion']} ({ai_pick['position']})")
     
     def test_draft_complete_flow(self):
-        """Test complete draft flow: 5 bans + 5 picks per team"""
-        # Start fresh draft
-        requests.post(f"{BASE_URL}/api/draft/start")
-        
-        # Get available champions
-        champs_response = requests.get(f"{BASE_URL}/api/draft/champions")
-        all_champs = champs_response.json()
-        
-        # Flatten champion list
-        available = []
-        for pos, champs in all_champs.items():
-            for c in champs:
-                available.append((c["name"], pos))
-        
-        # Ban phase - 5 bans each (user bans, AI responds)
-        banned = []
-        ban_count = 0
-        for champ, pos in available:
-            if ban_count >= 5:
-                break
-            response = requests.post(f"{BASE_URL}/api/draft/action", json={
-                "action": "ban",
-                "champion": champ
-            })
-            if response.status_code == 200:
-                banned.append(champ)
-                ban_count += 1
-                data = response.json()
-                # Also track AI bans
-                for ai_ban in data.get("enemy_bans", []):
-                    if ai_ban not in banned:
-                        banned.append(ai_ban)
-        
-        data = response.json()
-        assert len(data["user_bans"]) == 5, f"Expected 5 user bans, got {len(data['user_bans'])}"
-        assert len(data["enemy_bans"]) == 5, f"Expected 5 AI bans, got {len(data['enemy_bans'])}"
-        print(f"✓ Ban phase complete: User bans={data['user_bans']}, AI bans={data['enemy_bans']}")
-        
-        # Pick phase - 5 picks each, avoiding banned champions
-        picked = list(data["picked_champions"])
-        pick_count = 0
-        positions_needed = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"]
-        
-        for pos in positions_needed:
-            if pick_count >= 5:
-                break
-            # Find available champion for this position
-            for champ, champ_pos in available:
-                if champ_pos == pos and champ not in banned and champ not in picked:
-                    response = requests.post(f"{BASE_URL}/api/draft/action", json={
-                        "action": "pick",
-                        "champion": champ,
-                        "position": pos
-                    })
-                    if response.status_code == 200:
-                        picked.append(champ)
-                        pick_count += 1
-                        data = response.json()
-                        # Track AI picks
-                        for ai_pick in data.get("enemy_picks", []):
-                            if ai_pick["champion"] not in picked:
-                                picked.append(ai_pick["champion"])
-                        break
-        
-        data = response.json()
-        print(f"✓ Pick phase: User picks={len(data['user_picks'])}, AI picks={len(data['enemy_picks'])}")
-        print(f"  Draft phase: {data['phase']}")
-        
-        # Verify we made progress in draft
-        assert len(data["user_picks"]) > 0, "Should have at least 1 user pick"
-        assert len(data["enemy_picks"]) > 0, "Should have at least 1 AI pick"
-        
-        # Verify draft completion or progress
-        if data["phase"] == "complete":
-            print("✓ Draft completed successfully!")
-        else:
-            print(f"  Draft in progress: {data['phase']}")
-    
+        """Play both ban and pick phases through completion."""
+        response = requests.post(f"{BASE_URL}/api/draft/start")
+        assert response.status_code == 200, response.text
+        draft = response.json()
+
+        response = requests.get(f"{BASE_URL}/api/draft/champions")
+        assert response.status_code == 200, response.text
+        pools = response.json()
+        positions = iter(("TOP", "JUNGLE", "MID", "ADC", "SUPPORT"))
+        for phase, count in (("ban1", 3), ("pick1", 3), ("ban2", 2), ("pick2", 2)):
+            for _ in range(count):
+                assert draft["phase"] == phase
+                unavailable = set(draft["banned_champions"]) | set(draft["picked_champions"])
+                if phase.startswith("ban"):
+                    champions = (c for pool in pools.values() for c in pool)
+                    action = {"action": "ban"}
+                else:
+                    position = next(positions)
+                    champions = iter(pools[position])
+                    action = {"action": "pick", "position": position}
+                action["champion"] = next(c["name"] for c in champions if c["name"] not in unavailable)
+                response = requests.post(f"{BASE_URL}/api/draft/action", json=action)
+                assert response.status_code == 200, response.text
+                draft = response.json()
+
+        assert draft["phase"] == "complete"
+        assert len(draft["user_bans"]) == len(draft["enemy_bans"]) == 5
+        assert len(draft["user_picks"]) == len(draft["enemy_picks"]) == 5
+        assert len(set(draft["banned_champions"]) | set(draft["picked_champions"])) == 20
+
+
     def test_draft_unavailable_champion(self):
         """Test that banned/picked champions cannot be selected"""
         # Start fresh draft

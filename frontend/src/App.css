@@ -109,6 +109,36 @@
   width: 100%;
 }
 
+@media (min-width: 769px) {
+  .main-content.app-with-sidebar {
+    width: calc(100% - 56px);
+  }
+}
+
+.dashboard-overview, .dashboard-schedule, .dashboard-roster {
+  display: grid;
+  gap: 16px;
+}
+
+.dashboard-overview {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.dashboard-schedule {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboard-roster {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .dashboard-overview, .dashboard-schedule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ── Grilles ────────────────────────────────────────────────── */
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
@@ -172,6 +202,37 @@
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   transition: background var(--t-base), color var(--t-base);
+}
+
+.nav-save-button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 44px;
+  min-height: 40px;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.nav-save-button:hover, .nav-save-button:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.nav-mobile-save {
+  background: var(--surface-2);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-1);
+  flex-shrink: 0;
 }
 
 .nav-mobile-link:hover {

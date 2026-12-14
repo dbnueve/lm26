@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import axios from "axios";
-import { API } from "../shared";
+import { API, API_CLIENT, useSession } from "../shared";
 import TeamLogo from "./TeamLogo";
 import LeaguePicker, { LEAGUE_META } from "./LeaguePicker";
 
 const LEAGUES = ["LEC", "LCS", "LCK", "LPL", "CBLOL"];
 
-function MultiplayerSlots({ onSessionJoined }) {
+function MultiplayerSlots({ onEnterSession }) {
+  const { sid: savedSid, code: savedCode, username: savedUsername, setSession, clearSession } = useSession();
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState(null); // null | "create" | "join"
@@ -17,12 +18,11 @@ function MultiplayerSlots({ onSessionJoined }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  // Session sauvegardée dans localStorage
-  const saved = (() => { try { return JSON.parse(localStorage.getItem("mp_session")); } catch { return null; } })();
-
   useEffect(() => {
-    axios.get(API + "/mp/sessions")
-      .then(r => setSessions(r.data.filter(s => s.phase !== "finished")))
+    // Listing is public — do it without session_id so the API_CLIENT doesn't
+    // short-circuit with a stale session.
+    axios.get(API + "/mp2/sessions")
+      .then(r => setSessions((r.data || []).filter(s => s.phase !== "finished")))
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -31,25 +31,75 @@ function MultiplayerSlots({ onSessionJoined }) {
     if (!username.trim()) { setError("Entrez votre pseudo"); return; }
     setBusy(true); setError(null);
     try {
-      const res = await axios.post(API + "/mp/create", { league, username: username.trim(), max_players: 10 });
-      onSessionJoined(res.data.session_id, res.data.token, 1);
+      const res = await API_CLIENT.post("/mp2/create", { league, username: username.trim() });
+      const { sid, code, token } = res.data;
+      setSession({ sid, code, token, username: username.trim() });
+      onEnterSession?.();
     } catch (e) { setError(e?.response?.data?.detail || "Erreur"); }
     finally { setBusy(false); }
   };
 
-  const handleJoin = async () => {
+  const handleJoin = async (codeArg) => {
+    // codeArg may be a string (passed explicitly) or a React SyntheticEvent
+    // (when this is wired directly as an onClick handler). Normalize.
+    const codeStr = typeof codeArg === "string" ? codeArg : "";
+    const finalCode = (codeStr || joinCode).trim().toUpperCase();
     if (!username.trim()) { setError("Entrez votre pseudo"); return; }
-    if (!joinCode.trim()) { setError("Entrez le code"); return; }
+    if (!finalCode) { setError("Entrez le code"); return; }
     setBusy(true); setError(null);
     try {
-      const res = await axios.post(API + "/mp/join", { code: joinCode.trim().toUpperCase(), username: username.trim() });
-      onSessionJoined(res.data.session_id, res.data.token, 2);
+      // First try reconnect — if the pseudo already exists in this session,
+      // reuse its token. Otherwise fall back to creating a new slot via /join.
+      try {
+        const r = await API_CLIENT.post("/mp2/reconnect", {
+          code: finalCode, username: username.trim(),
+        });
+        const { sid, code: respCode, token, username: respName } = r.data;
+        setSession({ sid, code: respCode, token, username: respName || username.trim() });
+        onEnterSession?.();
+        return;
+      } catch (reconnectErr) {
+        // 404 from /reconnect = pseudo not in session → fall through to /join.
+        if (reconnectErr?.response?.status !== 404) throw reconnectErr;
+      }
+      const res = await API_CLIENT.post("/mp2/join", { code: finalCode, username: username.trim() });
+      const { sid, code: respCode, token } = res.data;
+      setSession({ sid, code: respCode, token, username: username.trim() });
+      onEnterSession?.();
     } catch (e) { setError(e?.response?.data?.detail || "Code invalide"); }
     finally { setBusy(false); }
   };
 
-  const handleResume = () => {
-    onSessionJoined(saved.sessionId, saved.token, saved.side);
+  // Reconnexion: récupère le token d'un joueur déjà inscrit par son pseudo.
+  // Utilisé quand on clique un badge pseudo (ex: "test", "apercu") ou qu'on
+  // tape un pseudo déjà présent dans la session.
+  const handleReconnect = async (code, pseudo) => {
+    const finalCode = (code || joinCode).trim().toUpperCase();
+    const finalName = (pseudo || username).trim();
+    if (!finalName) { setError("Entrez votre pseudo"); return; }
+    if (!finalCode) { setError("Entrez le code"); return; }
+    setBusy(true); setError(null);
+    try {
+      const res = await API_CLIENT.post("/mp2/reconnect", { code: finalCode, username: finalName });
+      const { sid, code: respCode, token, username: respName } = res.data;
+      setSession({ sid, code: respCode, token, username: respName || finalName });
+      onEnterSession?.();
+    } catch (e) {
+      setError(e?.response?.data?.detail || "Reconnexion impossible");
+    } finally { setBusy(false); }
+  };
+
+  // Handler "intelligent" pour les cartes de sessions existantes: si le
+  // pseudo saisi correspond déjà à un joueur de la session → reconnect,
+  // sinon → join classique (nouveau slot).
+  const handleJoinOrReconnect = async (sess) => {
+    const name = username.trim();
+    if (!name) { setError("Entrez votre pseudo"); return; }
+    const existing = (sess.players || []).some(
+      p => (p || "").toLowerCase() === name.toLowerCase()
+    );
+    if (existing) return handleReconnect(sess.code, name);
+    return handleJoin(sess.code);
   };
 
   const phaseLabel = (p) => ({ waiting: "Attente", team_pick: "Sélection", regular: "Saison", playoffs: "Playoffs" }[p] || p);
@@ -61,23 +111,24 @@ function MultiplayerSlots({ onSessionJoined }) {
       </div>
       <div style={{ display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
 
-        {/* Session en cours dans localStorage */}
-        {saved && (
+        {/* Session en cours (restaurée via SessionProvider) */}
+        {savedSid && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
             style={cardStyle("#1e3a5f", "#2563eb44")}
           >
             <div style={{ color: "#4a90d9", fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Session en cours</div>
             <div style={{ color: "#e0e0e0", fontWeight: 700, fontSize: 15, marginBottom: 4 }}>
-              Code sauvegardé
+              {savedUsername || "Joueur"}
             </div>
-            <div style={{ color: "#888", fontSize: 12, marginBottom: 16 }}>
-              {saved.sessionId?.slice(0, 8)}…
+            <div style={{ color: "#888", fontSize: 12, marginBottom: 16, fontFamily: "monospace", letterSpacing: 2 }}>
+              {savedCode || savedSid.slice(0, 8) + "…"}
             </div>
-            <button className="btn-primary" onClick={handleResume} style={{ padding: "10px 0", width: "100%" }}>
-              Reprendre
+            <button className="btn-primary" onClick={() => onEnterSession?.()}
+              style={{ padding: "10px 0", width: "100%", marginBottom: 8 }}>
+              Entrer dans la session
             </button>
-            <button onClick={() => { localStorage.removeItem("mp_session"); window.location.reload(); }}
-              style={{ marginTop: 8, background: "none", border: "1px solid var(--danger)", color: "var(--danger)", borderRadius: 4, padding: "6px 0", fontSize: 12, cursor: "pointer", width: "100%" }}>
+            <button onClick={clearSession}
+              style={{ background: "none", border: "1px solid var(--danger)", color: "var(--danger)", borderRadius: 4, padding: "6px 0", fontSize: 12, cursor: "pointer", width: "100%" }}>
               Quitter la session
             </button>
           </motion.div>
@@ -85,7 +136,7 @@ function MultiplayerSlots({ onSessionJoined }) {
 
         {/* Sessions actives sur le serveur */}
         {!loading && sessions.map((s, i) => (
-          <motion.div key={s.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
+          <motion.div key={s.sid} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
             style={cardStyle()}
           >
             <div style={{ color: "var(--text-2)", fontSize: 11, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
@@ -99,39 +150,47 @@ function MultiplayerSlots({ onSessionJoined }) {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
               {(s.players || []).map((p, j) => (
-                <span key={j} style={{ background: "#1a1a2e", border: "1px solid #333", borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "#aaa" }}>
+                <button
+                  key={j}
+                  type="button"
+                  onClick={() => handleReconnect(s.code, p)}
+                  disabled={busy}
+                  title={`Se reconnecter comme ${p}`}
+                  style={{
+                    background: "#1a1a2e", border: "1px solid #333", borderRadius: 4,
+                    padding: "2px 8px", fontSize: 11, color: "#aaa",
+                    cursor: busy ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = "#4a90d9"; e.currentTarget.style.color = "#e0e0e0"; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = "#333"; e.currentTarget.style.color = "#aaa"; }}
+                >
                   {p}
-                </span>
+                </button>
               ))}
             </div>
-            {/* Rejoindre cette session spécifique */}
-            {/* Si on a déjà un token pour cette session, reprendre directement */}
-            {saved && saved.sessionId === s.id ? (
+            {/* Si déjà connecté à cette session, bouton "Entrer" */}
+            {savedSid === s.sid ? (
               <button className="btn-primary" style={{ padding: "8px 0", width: "100%" }}
-                onClick={() => onSessionJoined(saved.sessionId, saved.token, saved.side)}>
-                Reprendre ma session
+                onClick={() => onEnterSession?.()}>
+                Entrer
               </button>
-            ) : mode === `join-${s.id}` ? (
+            ) : mode === `join-${s.sid}` ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <input style={inputStyle} value={username} onChange={e => setUsername(e.target.value)}
                   placeholder="Votre pseudo" maxLength={20} />
                 {error && <div style={{ color: "#ef4444", fontSize: 12 }}>{error}</div>}
                 <button className="btn-primary" style={{ padding: "8px 0" }}
-                  onClick={async () => {
-                    setBusy(true); setError(null);
-                    try {
-                      const res = await axios.post(API + "/mp/join", { code: s.code, username: username.trim() });
-                      onSessionJoined(res.data.session_id, res.data.token, 2);
-                    } catch (e) { setError(e?.response?.data?.detail || "Erreur"); }
-                    finally { setBusy(false); }
-                  }} disabled={busy}>
-                  Rejoindre
+                  onClick={() => handleJoinOrReconnect(s)} disabled={busy}>
+                  {(s.players || []).some(p => (p || "").toLowerCase() === username.trim().toLowerCase() && username.trim())
+                    ? "Se reconnecter"
+                    : "Rejoindre"}
                 </button>
                 <button style={cancelBtnStyle} onClick={() => setMode(null)}>Annuler</button>
               </div>
             ) : (
               <button className="btn-primary" style={{ padding: "8px 0", width: "100%" }}
-                onClick={() => { setMode(`join-${s.id}`); setError(null); }}>
+                onClick={() => { setMode(`join-${s.sid}`); setError(null); }}>
                 Rejoindre
               </button>
             )}
@@ -200,7 +259,7 @@ const cancelBtnStyle = {
   color: "#666", padding: "7px 0", fontSize: 13, cursor: "pointer",
 };
 
-const SaveSelectionPage = ({ onLoad, onNew, onSessionJoined }) => {
+const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
   const [saves, setSaves] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -231,36 +290,30 @@ const SaveSelectionPage = ({ onLoad, onNew, onSessionJoined }) => {
   const phaseLabel = (p) => p === "playoffs" ? "Playoffs" : p === "offseason" ? "Hors-saison" : "Saison régulière";
 
   return (
-    <div className="team-picker hex-bg">
+    <div className="team-picker career-entrance">
       {pendingSlot !== null && (
         <LeaguePicker
           onSelect={handleLeagueConfirm}
           onCancel={() => setPendingSlot(null)}
         />
       )}
-      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="text-center">
-        <h1 className="font-heading">League <span>Manager</span> 2026</h1>
-        <p className="subtitle">Choisissez une sauvegarde</p>
-      </motion.div>
+      <motion.header initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} className="career-entrance-header">
+        <h1>League Manager <span>26</span></h1>
+        <p>Choisissez une sauvegarde ou commencez une nouvelle carrière.</p>
+      </motion.header>
 
       {loading ? (
         <div style={{ textAlign: "center", color: "var(--text-2)", marginTop: 40 }}>Chargement...</div>
       ) : (
-        <div style={{ display: "flex", gap: 24, justifyContent: "center", flexWrap: "wrap", marginTop: 32 }}>
+        <div className="career-saves">
           {saves.map((s, idx) => (
             <motion.div
               key={s.slot}
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.08 }}
-              style={{
-                background: "var(--bg-card)", border: "1px solid var(--border)",
-                borderRadius: 8, padding: 28, width: 260, minHeight: 200,
-                display: "flex", flexDirection: "column", justifyContent: "space-between"
-              }}
+              className="card career-slot" data-filled={s.exists}
             >
               <div>
-                <div style={{ color: "var(--text-2)", fontSize: 12, marginBottom: 8, textTransform: "uppercase", letterSpacing: 1 }}>
-                  Slot {s.slot}
-                </div>
+                <h2 className="career-slot-title">Sauvegarde {s.slot}</h2>
                 {s.exists ? (
                   <>
                     <div style={{ marginBottom: 8 }}>
@@ -317,7 +370,7 @@ const SaveSelectionPage = ({ onLoad, onNew, onSessionJoined }) => {
       )}
 
       {/* ── Multijoueur ── */}
-      {onSessionJoined && <MultiplayerSlots onSessionJoined={onSessionJoined} />}
+      <MultiplayerSlots onEnterSession={onEnterSession} />
     </div>
   );
 };

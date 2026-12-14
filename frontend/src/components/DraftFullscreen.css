@@ -1,0 +1,86 @@
+.draft-fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  padding: clamp(8px, 2vw, 24px);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 0%, #1d2c43, var(--bg) 62%);
+}
+.draft-fullscreen-header,
+.draft-fullscreen-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.draft-fullscreen-header {
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: clamp(8px, 1.4vw, 18px);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+}
+.draft-fullscreen-header h2 { text-transform: uppercase; }
+.draft-fullscreen-body {
+  display: grid;
+  grid-template-areas: "user choices enemy";
+  grid-template-columns: clamp(125px, 15vw, 255px) minmax(0, 1fr) clamp(125px, 15vw, 255px);
+  gap: clamp(8px, 1.3vw, 20px);
+  flex: 1;
+  min-height: 0;
+}
+.draft-fullscreen-user { grid-area: user; }
+.draft-fullscreen-enemy { grid-area: enemy; }
+.draft-fullscreen-team {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-top: 2px solid #78bcff;
+  border-radius: var(--radius);
+  background: #101927;
+}
+.draft-fullscreen-enemy { border-top-color: #ff8296; }
+.draft-fullscreen-choices {
+  grid-area: choices;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.draft-fullscreen-champions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  align-content: start;
+  gap: 6px;
+  flex: 1 0 120px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+@media (max-width: 680px) {
+  .draft-fullscreen-body {
+    grid-template-areas: "user enemy" "choices choices";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 22dvh) minmax(0, 1fr);
+  }
+  .draft-fullscreen-header { margin-bottom: 8px; }
+  .draft-fullscreen-champions { grid-template-columns: repeat(auto-fill, minmax(77px, 1fr)); }
+}
+.draft-grid-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 5px;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+

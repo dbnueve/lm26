@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { motion } from "framer-motion";
 import { Trophy, ArrowsClockwise } from "@phosphor-icons/react";
-import axios from "axios";
-import { API } from "../shared";
+import { API_CLIENT } from "../shared";
 import TeamLogo from "./TeamLogo";
 
 // Playoffs Page — LEC Stage 2: 6-team double elimination, all Bo5
@@ -23,7 +22,7 @@ const PlayoffsPage = ({ userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onS
 
   const fetchPlayoffs = useCallback(async () => {
     try {
-      const res = await axios.get(API + "/playoffs");
+      const res = await API_CLIENT.get("/playoffs");
       setPlayoffsData(res.data);
     } catch (e) {
       console.error("Error fetching playoffs:", e);
@@ -36,7 +35,7 @@ const PlayoffsPage = ({ userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onS
 
   const simulateAIMatch = async (matchId) => {
     try {
-      const res = await axios.post(API + "/playoffs/simulate-match", { match_id: matchId });
+      const res = await API_CLIENT.post("/playoffs/simulate-match", { match_id: matchId });
       fetchPlayoffs();
       showToast(`Série simulée: ${res.data.series_score.team1}-${res.data.series_score.team2}`, "info");
       if (res.data.champion && onSplitEnd) {

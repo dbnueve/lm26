@@ -6,8 +6,7 @@ import {
   Crosshair, CurrencyDollar, Flag, Eye, MapTrifold,
   Users, Robot, CheckCircle, XCircle, Spinner
 } from "@phosphor-icons/react";
-import axios from "axios";
-import { API, PlayerImagesContext } from "../shared";
+import { API_CLIENT, PlayerImagesContext } from "../shared";
 import TeamLogo from "./TeamLogo";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 
@@ -31,9 +30,9 @@ const OptionCard = ({ label, icon: Icon, selected, onClick, disabled }) => (
   <div
     onClick={() => !disabled && onClick()}
     style={{
-      background: selected ? "rgba(10,132,255,0.18)" : "var(--surface-1)",
+      background: selected ? "var(--accent-dim)" : "var(--surface-1)",
       border: `2px solid ${selected ? "var(--accent)" : "var(--border)"}`,
-      borderRadius: 6,
+      borderRadius: "var(--radius-sm)",
       padding: "14px 10px",
       textAlign: "center",
       cursor: disabled ? "default" : "pointer",
@@ -52,12 +51,12 @@ const OptionCard = ({ label, icon: Icon, selected, onClick, disabled }) => (
 
 // ── Section card ─────────────────────────────────────────────────────────────
 const Section = ({ icon: Icon, title, tag, children }) => (
-  <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: 8, padding: 20, marginBottom: 16 }}>
+  <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: 20, marginBottom: 16 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
       {Icon && <Icon size={18} style={{ color: "var(--text-2)" }} />}
       <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: "var(--text-2)" }}>{title}</span>
       {tag && (
-        <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 3, background: tag === "STRONG" ? "rgba(0,230,118,0.15)" : "rgba(255,51,102,0.15)", color: tag === "STRONG" ? "var(--success)" : "var(--danger)", letterSpacing: 1 }}>
+        <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: "var(--radius-xs)", background: tag === "STRONG" ? "var(--success-dim)" : "var(--danger-dim)", color: tag === "STRONG" ? "var(--success)" : "var(--danger)", letterSpacing: 1 }}>
           {tag}
         </span>
       )}
@@ -74,7 +73,7 @@ const CoherencePanel = ({ coherence, players }) => {
   const checks = (coherence.checks || []).filter(c => c.passed);
 
   return (
-    <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: 8, padding: 20 }}>
+    <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: 20 }}>
       {/* Players impact */}
       {players && players.length > 0 && (
         <>
@@ -208,7 +207,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
 
   const fetchTactics = useCallback(async () => {
     try {
-      const res = await axios.get(API + "/tactics");
+      const res = await API_CLIENT.get("/tactics");
       setTactics(res.data.tactics);
       setCoherence(res.data.coherence);
     } catch { /* ignore */ }
@@ -223,7 +222,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
     // Optimistic update
     setTactics(prev => ({ ...prev, ...patch }));
     try {
-      const res = await axios.post(API + "/tactics", patch);
+      const res = await API_CLIENT.post("/tactics", patch);
       setTactics(res.data.tactics);
       setCoherence(res.data.coherence);
     } catch { await fetchTactics(); }
@@ -238,7 +237,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
       lanes: { ...prev?.lanes, [pos]: { ...prev?.lanes?.[pos], ...lanePatch } },
     }));
     try {
-      const res = await axios.post(API + "/tactics", { lanes: { [pos]: lanePatch } });
+      const res = await API_CLIENT.post("/tactics", { lanes: { [pos]: lanePatch } });
       setTactics(res.data.tactics);
       setCoherence(res.data.coherence);
     } catch { await fetchTactics(); }
@@ -257,7 +256,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
     ].filter(id => id && !allPlayers?.[id] && !fetchedPlayers[id]);
     if (ids.length === 0) return;
     const unique = [...new Set(ids)];
-    Promise.all(unique.map(id => axios.get(API + "/players/" + id).then(r => r.data).catch(() => null)))
+    Promise.all(unique.map(id => API_CLIENT.get("/players/" + id).then(r => r.data).catch(() => null)))
       .then(results => {
         const map = {};
         results.forEach(p => { if (p) map[p.id] = p; });
@@ -344,7 +343,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
 
     return (
       <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 20, padding: 16, background: "var(--surface-1)", borderRadius: 8, border: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 20, padding: 16, background: "var(--surface-1)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border)" }}>
           <TeamLogo teamId={oppTeam.id} abbr={oppTeam.abbr} size={48} noClick />
           <div>
             <div style={{ fontWeight: 700, fontSize: 20 }}>{oppTeam.name}</div>
@@ -374,7 +373,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
             : (p.champion_pool || []).slice(0, 3).map(champ => ({ champ, games: null, wr: null }));
 
           return (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: 6, marginBottom: 6 }}>
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", marginBottom: 6 }}>
               <PlayerAvatar name={p.name} size={40} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{p.name}</div>

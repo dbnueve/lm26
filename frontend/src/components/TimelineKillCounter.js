@@ -25,7 +25,7 @@ export default function TimelineKillCounter({ value, color }) {
   }, [value]);
 
   return (
-    <span style={{ fontSize: 48, fontWeight: 900, lineHeight: 1, color, fontVariantNumeric: "tabular-nums" }}>
+    <span style={{ fontSize: "var(--timeline-kill-font-size, 48px)", fontWeight: 900, lineHeight: 1, color, fontVariantNumeric: "tabular-nums" }}>
       {displayed}
     </span>
   );

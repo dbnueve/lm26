@@ -1,284 +1,239 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
-import { formatMoney } from "../shared";
-import { motion } from "framer-motion";
-import {
-  Sword, ChartBar, Fire, ClockCounterClockwise,
-  Check, Lightning, TrendUp, X
-} from "@phosphor-icons/react";
+import React, { useEffect, useState } from "react";
+import { Calendar, Check, Clock, Eye, Moon, Sword, Target } from "@phosphor-icons/react";
+import { API_CLIENT, formatMoney } from "../shared";
+import { _ddVersion, toDDragonKey } from "./ddHelpers";
+import "./TrainingPage.css";
 
-const TRAINING_OPTIONS = [
-  {
-    id: "scrims",
-    name: "Scrims",
-    icon: Sword,
-    cost: 50000,
-    fatigue: "+10", moral: "-3", form: "+2",
-    dev: "Méca ++, Teamwork +",
-    color: "var(--amber)",
-    label: "MODÉRÉ",
-  },
-  {
-    id: "vod_review",
-    name: "VOD Review",
-    icon: ChartBar,
-    cost: 20000,
-    fatigue: "+4", moral: "+3", form: "+1",
-    dev: "Game Sense ++, Consis. +",
-    color: "var(--success)",
-    label: "LÉGER",
-  },
-  {
-    id: "bootcamp",
-    name: "Bootcamp",
-    icon: Fire,
-    cost: 100000,
-    fatigue: "+18", moral: "-8", form: "+3",
-    dev: "Méca +++, Game Sense ++",
-    color: "var(--danger)",
-    label: "INTENSIF",
-  },
-  {
-    id: "rest",
-    name: "Repos",
-    icon: ClockCounterClockwise,
-    cost: 0,
-    fatigue: "-25", moral: "+12", form: "+1",
-    dev: "—",
-    color: "var(--text-2)",
-    label: "REPOS",
-  },
-];
-
-const PlanBadge = ({ plan }) => {
-  const opt = TRAINING_OPTIONS.find(o => o.id === plan);
-  if (!opt) return <span style={{ fontSize: 12, color: "var(--text-2)" }}>Aucun plan</span>;
-  const Icon = opt.icon;
-  return (
-    <span style={{
-      display: "inline-flex", alignItems: "center", gap: 5,
-      fontSize: 11, fontWeight: 700,
-      padding: "3px 8px", borderRadius: 2,
-      background: opt.color + "22", color: opt.color,
-      border: `1px solid ${opt.color}55`,
-    }}>
-      <Icon size={12} /> {opt.name}
-    </span>
-  );
+const ROLES = [["TOP", "Top"], ["JUNGLE", "Jungle"], ["MID", "Mid"], ["ADC", "ADC"], ["SUPPORT", "Support"]];
+const SLOTS = ["Début de semaine", "Milieu de semaine", "Fin de semaine"];
+const ACTIVITIES = {
+  off: { name: "Créneau libre", Icon: Clock },
+  scrims: { name: "Scrim", Icon: Sword },
+  vod_review: { name: "Analyse vidéo", Icon: Eye },
+  bootcamp: { name: "Bootcamp", Icon: Target },
+  rest: { name: "Repos", Icon: Moon },
 };
+const FALLBACK = { budget: "Budget insuffisant", opponent: "Aucun adversaire disponible", lineup: "Séance déjà couverte ou effectif indisponible" };
+const signed = value => value > 0 ? "+" + value : String(value);
 
-const TrainingPage = ({ userTeam, onSetTrainingPlan }) => {
-  const [notification, setNotification] = useState(null);
-  const [editing, setEditing]           = useState(null); // playerId being edited
-  const [saving, setSaving]             = useState(null);  // playerId being saved
+function SessionCard({ index, session, program, lineupCount, locked, onChange }) {
+  const { Icon } = ACTIVITIES[session.activity];
+  const activity = program.activities[session.activity];
+  const cost = Math.floor((activity?.cost || 0) * lineupCount / 5);
 
-  const starters = useMemo(
-    () => userTeam.players?.filter(p => p.is_starter) || [],
-    [userTeam.players]
-  );
-
-  const notifyTimeoutRef = useRef(null);
-  useEffect(() => () => {
-    if (notifyTimeoutRef.current) clearTimeout(notifyTimeoutRef.current);
-  }, []);
-
-  const notify = (msg, ok = true) => {
-    setNotification({ msg, ok });
-    if (notifyTimeoutRef.current) clearTimeout(notifyTimeoutRef.current);
-    notifyTimeoutRef.current = setTimeout(() => setNotification(null), 3500);
-  };
-
-  const handleSetPlan = async (player, trainingType) => {
-    setSaving(player.id);
-    try {
-      const result = await onSetTrainingPlan(player.id, trainingType);
-      const planName = TRAINING_OPTIONS.find(o => o.id === trainingType)?.name || "Aucun";
-      if (result.applied_now) {
-        notify(`Plan "${planName}" défini et appliqué immédiatement pour ${player.name}`);
-      } else {
-        notify(`Plan "${planName}" planifié pour ${player.name} — s'applique après chaque match`);
-      }
-      setEditing(null);
-    } catch (e) {
-      notify(e?.response?.data?.detail || "Erreur", false);
-    } finally {
-      setSaving(null);
-    }
-  };
+  function changePick(role, champion) {
+    const picks = { ...session.picks };
+    if (champion) picks[role] = champion;
+    else delete picks[role];
+    onChange({ ...session, picks });
+  }
 
   return (
-    <div className="animate-slide-up">
-      <div style={{ marginBottom: 24 }}>
-        <h2 className="font-heading" style={{ fontSize: 32, marginBottom: 4 }}>
-          Planning d'Entraînement
-        </h2>
-        <div style={{ fontSize: 13, color: "var(--text-2)" }}>
-          Définissez un programme pour chaque joueur — il s'applique automatiquement après chaque match
+    <article className="card training-session">
+      <div className="training-session-title">
+        <Icon size={20} aria-hidden="true" />
+        <h2>{SLOTS[index]}</h2>
+      </div>
+      <label className="training-field">
+        Activité
+        <select aria-label={`Activité · ${SLOTS[index]}`} value={session.activity} disabled={locked}
+          onChange={event => {
+            const next = event.target.value;
+            onChange({
+              ...session, activity: next,
+              opponent_name: next === "scrims" ? session.opponent_name : null,
+              picks: next === "scrims" ? session.picks : {},
+            });
+          }}>
+          {Object.entries(ACTIVITIES).map(([id, entry]) => <option value={id} key={id}>{entry.name}</option>)}
+        </select>
+      </label>
+      {activity && (
+        <div className="training-effects">
+          <span>Fatigue <strong>{signed(activity.fatigue)}</strong></span>
+          <span>Moral <strong>{signed(activity.moral)}</strong></span>
+          <span>{formatMoney(cost)} €</span>
         </div>
-      </div>
-
-      {/* Notification */}
-      {notification && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-          style={{
-            padding: "11px 16px", marginBottom: 18, borderRadius: 2,
-            background: notification.ok ? "rgba(0,230,118,0.08)" : "rgba(255,51,102,0.1)",
-            border: `1px solid ${notification.ok ? "var(--success)" : "var(--danger)"}`,
-            display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13,
-          }}
-        >
-          <span>{notification.msg}</span>
-          <button onClick={() => setNotification(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-2)", fontSize: 16 }}>×</button>
-        </motion.div>
       )}
-
-      {/* Player rows */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {starters.map(player => {
-          const fatiguePct  = player.fatigue || 0;
-          const fatigueColor = fatiguePct >= 70 ? "var(--danger)" : fatiguePct >= 45 ? "var(--amber)" : "var(--success)";
-          const isEditing   = editing === player.id;
-          const isSaving    = saving  === player.id;
-          const planDone    = player.training_done_this_week;
-
-          return (
-            <motion.div
-              key={player.id}
-              className="card"
-              style={{ padding: "16px 20px", overflow: "hidden" }}
-              layout
-            >
-              {/* Main row */}
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <span className={"pos-badge pos-" + player.position} style={{ flexShrink: 0 }}>
-                  {player.position}
-                </span>
-
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>{player.name}</div>
-                  <div style={{ display: "flex", gap: 12, fontSize: 11 }}>
-                    <span style={{ color: fatigueColor }}>Fatigue {fatiguePct}%</span>
-                    <span style={{ color: "var(--text-2)" }}>Moral {player.moral}%</span>
-                    {player.form_bonus > 0 && (
-                      <span style={{ color: "var(--accent)" }}>
-                        <Lightning size={10} style={{ verticalAlign: "middle" }} /> Forme +{player.form_bonus}
-                      </span>
-                    )}
-                  </div>
-                  {/* Fatigue bar */}
-                  <div style={{ marginTop: 6, height: 2, background: "var(--border)", borderRadius: 1 }}>
-                    <div style={{ width: `${fatiguePct}%`, height: "100%", background: fatigueColor, borderRadius: 1, transition: "width .3s" }} />
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
-                  <div className="font-stats" style={{ fontSize: 22, fontWeight: 700, color: "var(--accent)", lineHeight: 1 }}>
-                    {player.rating}
-                  </div>
-                  {/* Status */}
-                  {planDone ? (
-                    <span style={{ fontSize: 10, color: "var(--success)", display: "flex", alignItems: "center", gap: 3 }}>
-                      <Check size={10} /> Appliqué
-                    </span>
-                  ) : player.training_plan ? (
-                    <span style={{ fontSize: 10, color: "var(--text-2)" }}>En attente</span>
-                  ) : null}
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                  <PlanBadge plan={player.training_plan} />
-                  <button
-                    className={isEditing ? "btn-secondary" : "btn-primary"}
-                    style={{ fontSize: 12, padding: "5px 12px", minWidth: 80 }}
-                    onClick={() => setEditing(isEditing ? null : player.id)}
-                    disabled={isSaving}
-                  >
-                    {isSaving ? "…" : isEditing ? "Annuler" : "Modifier"}
-                  </button>
-                  {player.training_plan && !isEditing && (
-                    <button
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-2)", padding: 4 }}
-                      title="Supprimer le plan"
-                      onClick={() => handleSetPlan(player, "")}
-                    >
-                      <X size={14} />
-                    </button>
+      {session.activity === "scrims" && (
+        <>
+          <p className="training-opponent">
+            Adversaire <strong>{session.opponent_name || "Attribué automatiquement"}</strong>
+          </p>
+          <label className="training-field">
+            Axe de travail
+            <select aria-label={`Axe de travail · ${SLOTS[index]}`} value={session.focus_lane} disabled={locked}
+              onChange={event => onChange({ ...session, focus_lane: event.target.value })}>
+              <option value="top">Top</option><option value="mid">Mid</option><option value="bot">Bot</option>
+            </select>
+          </label>
+          <div className="training-picks">
+            <h3>Champions à travailler</h3>
+            {ROLES.map(([role, label]) => {
+              const chosen = session.picks?.[role] || "";
+              return (
+                <label key={role} className="training-pick">
+                  {chosen && (
+                    <img alt="" width="24" height="24" loading="lazy"
+                      src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${toDDragonKey(chosen)}.png`}
+                      onError={event => { event.currentTarget.hidden = true; }} />
                   )}
-                </div>
-              </div>
-
-              {/* Training selector (expanded) */}
-              {isEditing && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}
-                >
-                  <div style={{ fontSize: 12, color: "var(--text-2)", marginBottom: 10 }}>
-                    Choisir le programme hebdomadaire :
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-                    {TRAINING_OPTIONS.map(opt => {
-                      const tooExpensive = opt.cost > userTeam.budget;
-                      const isCurrentPlan = player.training_plan === opt.id;
-                      const Icon = opt.icon;
-                      return (
-                        <motion.button
-                          key={opt.id}
-                          whileHover={!tooExpensive ? { y: -2 } : {}}
-                          onClick={() => !tooExpensive && handleSetPlan(player, opt.id)}
-                          disabled={tooExpensive || isSaving}
-                          style={{
-                            padding: "12px 8px",
-                            background: isCurrentPlan ? opt.color + "22" : "var(--surface-2)",
-                            border: `1px solid ${isCurrentPlan ? opt.color : "var(--border)"}`,
-                            borderRadius: 4, cursor: tooExpensive ? "not-allowed" : "pointer",
-                            opacity: tooExpensive ? 0.45 : 1,
-                            textAlign: "center",
-                          }}
-                        >
-                          <Icon size={18} style={{ color: opt.color, marginBottom: 6, display: "block", margin: "0 auto 6px" }} />
-                          <div style={{ fontSize: 12, fontWeight: 700, color: isCurrentPlan ? opt.color : "var(--text-1)", marginBottom: 2 }}>
-                            {opt.name}
-                          </div>
-                          <div style={{ fontSize: 10, color: opt.color, marginBottom: 4, fontWeight: 600 }}>{opt.label}</div>
-                          <div style={{ fontSize: 10, color: "var(--text-2)", lineHeight: 1.4 }}>
-                            Fat. {opt.fatigue} · Moral {opt.moral}
-                            <br />
-                            <span style={{ color: "var(--accent)" }}>Forme {opt.form}</span>
-                          </div>
-                          <div style={{ fontSize: 10, color: "var(--amber)", marginTop: 4 }}>
-                            {opt.cost > 0 ? formatMoney(opt.cost) + "/sem." : "Gratuit"}
-                          </div>
-                          {tooExpensive && (
-                            <div style={{ fontSize: 10, color: "var(--danger)", marginTop: 2 }}>Budget insuf.</div>
-                          )}
-                        </motion.button>
-                      );
-                    })}
-                  </div>
-                </motion.div>
-              )}
-            </motion.div>
-          );
-        })}
-      </div>
-
-      {/* Legend */}
-      <div style={{ marginTop: 24, padding: "12px 16px", background: "var(--surface-1)", borderRadius: 2, fontSize: 12, color: "var(--text-2)", lineHeight: 1.9 }}>
-        <strong style={{ color: "var(--text-1)" }}>Fonctionnement :</strong>
-        <br />
-        · Le plan s'applique automatiquement dès sa définition, puis après chaque match joué
-        <br />
-        · <Lightning size={12} style={{ verticalAlign: "middle", color: "var(--accent)" }} /> <strong>Forme</strong> = bonus temporaire pour le match suivant, décroît de 1 après chaque match
-        <br />
-        · <TrendUp size={12} style={{ verticalAlign: "middle", color: "var(--success)" }} /> <strong>Développement</strong> = progression lente et permanente (accumulation sur plusieurs semaines)
-        <br />
-        · Le coût est prélevé automatiquement chaque semaine — si budget insuffisant, "Repos" est appliqué à la place
-      </div>
-    </div>
+                  <span>{label}</span>
+                  <select aria-label={`Champion ${label} · ${SLOTS[index]}`} value={chosen} disabled={locked}
+                    onChange={event => changePick(role, event.target.value)}>
+                    <option value="">Pick automatique</option>
+                    {chosen && !program.champions.includes(chosen) && <option value={chosen}>{chosen} · indisponible</option>}
+                    {program.champions.map(champion => (
+                      <option key={champion} value={champion}
+                        disabled={Object.entries(session.picks || {}).some(([otherRole, pick]) => otherRole !== role && pick === champion)}>
+                        {champion}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </article>
   );
-};
+}
 
-export default TrainingPage;
+function SessionReport({ report }) {
+  return (
+    <details className="card training-report">
+      <summary>
+        <span>{ACTIVITIES[report.activity]?.name} · {SLOTS[report.slot]}</span>
+        <strong>{report.status === "completed" ? (report.opponent_name || "Terminée") : FALLBACK[report.reason]}</strong>
+      </summary>
+      {report.status === "completed" && (
+        <div className="training-report-body">
+          {report.opponent_name && (
+            <>
+              <p>{report.won ? "Victoire" : "Défaite"} · {report.duration} min · Éliminations {report.kills.join("–")} · Δ or à 15 min {report.gold_diff_15 == null ? "—" : signed(report.gold_diff_15)}</p>
+              <p>Ganks réussis · Top {report.ganks.top} / Mid {report.ganks.mid} / Bot {report.ganks.bot}
+                {report.first_drake != null && ` · Premier dragon ${report.first_drake ? "sécurisé" : "perdu"}`}</p>
+              <ul className="training-report-lineup">
+                {report.lineup.map(player => (
+                  <li key={player.position}>
+                    <span>{player.position} · {player.player_name}</span>
+                    <strong>{player.champion || "—"}{player.focus && <Check size={14} aria-label="Champion travaillé" />}</strong>
+                    <span>{player.kills}/{player.deaths}/{player.assists}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p>Dépense {formatMoney(report.cost)} €</p>
+        </div>
+      )}
+      {report.status === "rest" && <p className="training-report-body">Séance remplacée par du repos.</p>}
+    </details>
+  );
+}
+
+export default function TrainingPage({ userTeam }) {
+  const [week, setWeek] = useState(null);
+  const [program, setProgram] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [repeat, setRepeat] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const lineupCount = new Set((userTeam.players || []).map(player => player.position)).size;
+
+  useEffect(() => {
+    let active = true;
+    setError("");
+    setNotice("");
+    API_CLIENT.get("/training/program", { params: week == null ? {} : { week } })
+      .then(({ data }) => {
+        if (!active) return;
+        setProgram(data);
+        setSessions(data.sessions);
+        setRepeat(data.repeat);
+      })
+      .catch(error => {
+        if (active) setError(error.response?.data?.detail || "Impossible de charger le programme.");
+      });
+    return () => { active = false; };
+  }, [week, userTeam.id]);
+
+  async function saveProgram(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const { data } = await API_CLIENT.put("/training/program", {
+        season: program.season, split: program.split, week: program.week,
+        repeat: program.week === program.current_week && repeat,
+        sessions: sessions.map(({ activity, focus_lane, picks }) => ({ activity, focus_lane, picks })),
+      });
+      setProgram(data);
+      setSessions(data.sessions);
+      setNotice("Programme enregistré.");
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Impossible d’enregistrer le programme.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!program) return <p role={error ? "alert" : "status"}>{error || "Chargement de l’entraînement…"}</p>;
+
+  const loadingWeek = week != null && week !== program.week;
+  const cost = sessions.reduce((sum, session) => sum + Math.floor((program.activities[session.activity]?.cost || 0) * lineupCount / 5), 0);
+  return (
+    <section className="training-page animate-slide-up">
+      <header className="training-heading">
+        <div><h1 className="font-heading">Programme d’entraînement</h1>
+          <p>Saison {program.season} · Split {program.split} · Patch {program.patch}</p></div>
+        <label className="training-week">
+          <Calendar size={20} aria-hidden="true" />
+          <span>Semaine</span>
+          <select value={week ?? program.week} disabled={saving}
+            onChange={event => setWeek(Number(event.target.value))}>
+            {Array.from({ length: 9 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+          </select>
+        </label>
+      </header>
+
+      <p className="training-explainer">
+        Les séances s’enchaînent avant le premier match officiel de l’équipe. Les champions choisis en scrim gagnent un bonus de draft au poste travaillé, plafonné à +1 après quatre séances.
+      </p>
+      {program.locked && <p className="training-status">Semaine verrouillée. Tu peux consulter les séances et leurs résultats.</p>}
+      {!program.configured && !program.locked && <p className="training-status">Proposition de programme. Enregistre-la pour activer les séances.</p>}
+      {error && <p className="training-status training-error" role="alert">{error}</p>}
+
+      <form onSubmit={saveProgram} aria-busy={loadingWeek || saving}>
+        <div className="training-grid">
+          {sessions.map((session, index) => (
+            <SessionCard key={index} index={index} session={session} program={program} lineupCount={lineupCount}
+              locked={program.locked || loadingWeek || saving}
+              onChange={next => {
+                setNotice("");
+                setSessions(current => current.map((slot, i) => i === index ? next : slot));
+              }} />
+          ))}
+        </div>
+        {!program.locked && <div className="card training-save">
+          <div><strong>Budget prévu · {formatMoney(cost)} €</strong><p>Une séance trop chère est remplacée par du repos.</p></div>
+          {program.week === program.current_week && (
+            <label><input type="checkbox" checked={repeat} disabled={saving || loadingWeek}
+              onChange={event => { setRepeat(event.target.checked); setNotice(""); }} /> Reconduire les semaines suivantes</label>
+          )}
+          <button type="submit" className="btn-primary" disabled={saving || loadingWeek}>Enregistrer le programme</button>
+        </div>}
+      </form>
+      {notice && <p role="status" className="training-status">{notice}</p>}
+      {program.reports.length > 0 && (
+        <section className="training-reports" aria-label="Bilan de la semaine">
+          <h2 className="font-heading">Bilan de la semaine</h2>
+          {program.reports.map(report => <SessionReport key={report.slot} report={report} />)}
+        </section>
+      )}
+    </section>
+  );
+}

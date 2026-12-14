@@ -25,7 +25,7 @@ const StatBar = ({ label, value, color }) => (
 const PlayerCard = memo(({ player, onSelect, showActions = false, onSwap }) => {
   const playerImages = useContext(PlayerImagesContext);
   const imageUrl = playerImages[player.name.toLowerCase()];
-  const sigChamp = player.champion_pool?.[0];
+  const sigChamp = player.champion_signature;
   const splashKey = sigChamp ? toDDragonKey(sigChamp) : null;
   const splashUrl = splashKey
     ? `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${splashKey}_0.jpg`
@@ -63,7 +63,7 @@ const PlayerCard = memo(({ player, onSelect, showActions = false, onSwap }) => {
             <div className="player-meta">
               <span className={"pos-badge pos-" + player.position}>{player.position}</span>
               <span>{player.nationality}</span>
-              <span>{player.age} ans</span>
+              {player.age != null && <span>{player.age} ans</span>}
             </div>
             {sigChamp && (
               <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
@@ -84,12 +84,12 @@ const PlayerCard = memo(({ player, onSelect, showActions = false, onSwap }) => {
 
         <div className="player-stats">
           <div className="stat-item">
-            <span className="stat-label">Mécanique</span>
-            <span className="stat-value font-stats">{player.mechanics}</span>
+            <span className="stat-label">Combat</span>
+            <span className="stat-value font-stats">{player.attribute_profile?.attributes.combat?.value ?? "—"}</span>
           </div>
           <div className="stat-item">
-            <span className="stat-label">Game Sense</span>
-            <span className="stat-value font-stats">{player.game_sense}</span>
+            <span className="stat-label">Phase de lane</span>
+            <span className="stat-value font-stats">{player.attribute_profile?.attributes.lane?.value ?? "—"}</span>
           </div>
           <div className="stat-item">
             <span className="stat-label">KDA</span>

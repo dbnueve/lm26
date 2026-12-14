@@ -44,6 +44,7 @@ def load_state() -> bool:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         GAME_STATE.update(data)
+        GAME_STATE["match_previews_sent"] = data.get("match_previews_sent") or {}
         GAME_STATE["meta_champions"] = None  # Force league-specific baseline on next access
         state.active_slot = slot
         state.worker_mtime = path.stat().st_mtime

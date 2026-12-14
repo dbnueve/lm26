@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Envelope, EnvelopeOpen, Users, ChatsCircle, CheckCircle, ArrowLeft, Globe } from "@phosphor-icons/react";
-import { API } from "../shared";
-import axios from "axios";
+import { Envelope, EnvelopeOpen, CheckCircle, ArrowLeft } from "@phosphor-icons/react";
+import { API_CLIENT } from "../shared";
+import "./InboxPage.css";
 
-const TYPE_BOARD = "board";
-const TYPE_SOLOQ = "soloq";
 const TYPE_INTL  = "international";
 
 const SENDER_AVATARS = {
@@ -49,18 +47,18 @@ const SENDER_COLORS = {
 const getAvatar = (sender) => SENDER_AVATARS[sender] || sender.substring(0, 2).toUpperCase();
 const getColor  = (sender) => SENDER_COLORS[sender]  || "var(--accent)";
 
-const MessageRow = ({ msg, selected, onClick }) => {
+const MessageRow = ({ msg, selected, onClick, disabled }) => {
   const color = getColor(msg.sender);
   return (
-    <div
+    <button type="button" className="inbox-row" aria-pressed={selected} disabled={disabled}
       onClick={onClick}
       style={{
         display: "flex", alignItems: "flex-start", gap: 12,
-        padding: "12px 16px", cursor: "pointer",
-        background: selected ? "rgba(10,132,255,0.08)" : "transparent",
+        padding: "12px 14px", cursor: "pointer",
+        background: selected ? "var(--accent-dim)" : "transparent",
         borderLeft: selected ? "2px solid var(--accent)" : "2px solid transparent",
         borderBottom: "1px solid var(--border)",
-        transition: "background 0.12s",
+        transition: "background var(--t-fast)",
       }}
     >
       {/* Avatar */}
@@ -80,7 +78,7 @@ const MessageRow = ({ msg, selected, onClick }) => {
             {msg.sender}
           </span>
           <span style={{ fontSize: 10, color: "var(--text-2)", flexShrink: 0, marginLeft: 8 }}>
-            S{msg.week}
+            {categories[categoryOf(msg)]}
           </span>
         </div>
         <div style={{ fontSize: 13, fontWeight: msg.read ? 400 : 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: msg.read ? "var(--text-2)" : "var(--text-1)" }}>
@@ -95,7 +93,7 @@ const MessageRow = ({ msg, selected, onClick }) => {
       {!msg.read && (
         <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--accent)", flexShrink: 0, marginTop: 6 }} />
       )}
-    </div>
+    </button>
   );
 };
 
@@ -171,7 +169,7 @@ const IntlStandingsBody = ({ body }) => {
             {highlight && (
               <div style={{
                 marginTop: 10, padding: "6px 10px",
-                background: "rgba(255,184,0,0.07)", borderRadius: 4,
+                background: "var(--amber-dim)", borderRadius: "var(--radius-xs)",
                 fontSize: 11, color: "var(--text-2)", fontStyle: "italic",
               }}>
                 {highlight.trim()}
@@ -251,7 +249,7 @@ const ScoutingReportBody = ({ body }) => {
       {footer && (
         <div style={{
           marginTop: 16, padding: "10px 14px",
-          background: "rgba(6,214,160,0.06)", border: "1px solid rgba(6,214,160,0.2)",
+          background: "var(--success-dim)", border: "1px solid var(--success-border)",
           borderRadius: 6, fontSize: 12, color: "var(--text-2)", fontStyle: "italic",
         }}>
           {footer}
@@ -261,7 +259,7 @@ const ScoutingReportBody = ({ body }) => {
   );
 };
 
-const MessageDetail = ({ msg, onBack }) => {
+const MessageDetail = ({ msg, onBack, children }) => {
   const color = getColor(msg.sender);
   return (
     <motion.div
@@ -291,15 +289,17 @@ const MessageDetail = ({ msg, onBack }) => {
         </div>
         <div>
           <div style={{ fontWeight: 700, fontSize: 15 }}>{msg.sender}</div>
-          <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>Semaine {msg.week}</div>
+          <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>{messageDate(msg)}</div>
         </div>
       </div>
 
       <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>{msg.subject}</div>
 
+      <div className="inbox-actions">{children}</div>
+
       {msg.type === TYPE_INTL
         ? <IntlStandingsBody body={msg.body} />
-        : msg.sender === "Cellule de Recrutement"
+        : msg.sender === "Cellule de Recrutement" && msg.type !== "scouting_report"
         ? <ScoutingReportBody body={msg.body} />
         : <div style={{ fontSize: 14, lineHeight: 1.8, color: "var(--text-2)", whiteSpace: "pre-wrap" }}>{msg.body}</div>
       }
@@ -307,140 +307,201 @@ const MessageDetail = ({ msg, onBack }) => {
   );
 };
 
-const InboxPage = () => {
-  const [data, setData]         = useState({ messages: [], unread_board: 0, unread_soloq: 0, unread_international: 0, unread_total: 0 });
-  const [tab, setTab]           = useState(TYPE_BOARD);
-  const [selected, setSelected] = useState(null);
-  const [loading, setLoading]   = useState(true);
+const categories = {
+  board: "Direction", market: "Mercato", scouting: "Scouting",
+  finance: "Finances", international: "International", match_preview: "Avant-match", soloq: "Communauté", other: "Autres",
+};
+
+function categoryOf(message) {
+  if (message.type === "transfer_offer" || /mercato/i.test(message.subject)) return "market";
+  if (message.sender === "Cellule de Recrutement") return "scouting";
+  if (["Directeur Financier", "Manager Financier"].includes(message.sender) ||
+      /trésorerie|club en déficit/i.test(message.subject)) return "finance";
+  return Object.hasOwn(categories, message.type) ? message.type : "other";
+}
+
+function messageDate(message) {
+  return [message.season, message.split && `Split ${message.split}`,
+    message.week > 0 ? `Semaine ${message.week}` : "Inter-split"].filter(Boolean).join(" · ");
+}
+
+const destinations = {
+  market: ["negotiations", "Ouvrir les négociations"],
+  scouting: ["scouting", "Ouvrir le scouting"],
+  finance: ["finances", "Ouvrir les finances"],
+};
+
+function TrainingSuggestions({ message }) {
+  const [feedback, setFeedback] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!message.training_week || !message.match_plan?.training?.length) return null;
+
+  async function addPick(role) {
+    setBusy(true);
+    try {
+      const { data } = await API_CLIENT.post(`/inbox/${message.id}/training`, null, { params: { role } });
+      setFeedback(`${data.champion} programmé au scrim ${data.slot}.`);
+    } catch (error) {
+      setFeedback(error.response?.data?.detail || "Impossible de programmer ce champion.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section>
+    <h3>Champions à travailler en scrim</h3>
+    {message.match_plan.training.map(({ role, champion }) => <button key={role} type="button"
+      className="btn-secondary" disabled={busy} onClick={() => addPick(role)}>{role} · {champion}</button>)}
+    {feedback && <p role="status">{feedback}</p>}
+  </section>;
+}
+
+const InboxPage = ({ onUnreadChange, onNavigate }) => {
+  const [messages, setMessages] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [view, setView] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const unread = messages.filter(message => !message.archived && !message.read).length;
+  const selected = messages.find(message => message.id === selectedId);
+  const destination = selected && destinations[categoryOf(selected)];
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
-      const res = await axios.get(API + "/inbox");
-      setData(res.data);
-    } catch { /* ignore */ }
-    setLoading(false);
+      const { data } = await API_CLIENT.get("/inbox");
+      setMessages(data.messages);
+    } catch {
+      setError("Impossible de charger la boîte mail.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!loading) onUnreadChange?.(unread);
+  }, [loading, unread, onUnreadChange]);
 
-  const markRead = useCallback(async (msg) => {
-    if (msg.read) return;
-    await axios.post(API + `/inbox/${msg.id}/read`).catch(() => {});
-    setData(prev => ({
-      ...prev,
-      messages: prev.messages.map(m => m.id === msg.id ? { ...m, read: true } : m),
-      unread_total: Math.max(0, prev.unread_total - 1),
-      unread_board: msg.type === TYPE_BOARD ? Math.max(0, prev.unread_board - 1) : prev.unread_board,
-      unread_soloq: msg.type === TYPE_SOLOQ ? Math.max(0, prev.unread_soloq - 1) : prev.unread_soloq,
-      unread_international: msg.type === TYPE_INTL ? Math.max(0, prev.unread_international - 1) : prev.unread_international,
-    }));
-  }, []);
+  async function updateMessage(message, field, value) {
+    setBusy(true);
+    setError("");
+    try {
+      const endpoint = field === "read" ? "read" : "archive";
+      const { data } = await API_CLIENT.post(`/inbox/${message.id}/${endpoint}`, null, {
+        params: { [field]: value },
+      });
+      setMessages(previous => previous.map(item => item.id === message.id ? { ...item, ...data.message } : item));
+      if (field === "archived") setSelectedId(null);
+    } catch {
+      setError("Impossible de mettre à jour le message.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  const handleSelect = useCallback((msg) => {
-    setSelected(msg);
-    markRead(msg);
-  }, [markRead]);
+  async function markAllRead() {
+    setBusy(true);
+    setError("");
+    try {
+      await API_CLIENT.post("/inbox/read-all");
+      setMessages(previous => previous.map(message => message.archived ? message : { ...message, read: true }));
+    } catch {
+      setError("Impossible de marquer les messages comme lus.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  const markAllRead = useCallback(async () => {
-    await axios.post(API + "/inbox/read-all").catch(() => {});
-    setData(prev => ({
-      ...prev,
-      messages: prev.messages.map(m => ({ ...m, read: true })),
-      unread_board: 0, unread_soloq: 0, unread_total: 0,
-    }));
-  }, []);
-
-  const filtered = data.messages.filter(m => m.type === tab);
-  const unreadCount = tab === TYPE_BOARD ? data.unread_board : tab === TYPE_SOLOQ ? data.unread_soloq : data.unread_international;
-
-  const tabs = [
-    { id: TYPE_BOARD, label: "Direction",      icon: Users,        unread: data.unread_board },
-    { id: TYPE_SOLOQ, label: "Communauté",     icon: ChatsCircle,  unread: data.unread_soloq },
-    { id: TYPE_INTL,  label: "International",  icon: Globe,        unread: data.unread_international },
-  ];
+  const normalize = value => String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const term = normalize(query.trim());
+  const filtered = messages.filter(message =>
+    Boolean(message.archived) === (view === "archive") &&
+    (view !== "unread" || !message.read) &&
+    (category === "all" || categoryOf(message) === category) &&
+    (!term || normalize(`${message.subject} ${message.sender} ${message.body}`).includes(term))
+  );
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 0, height: "calc(100vh - 120px)", background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
-
-      {/* Left panel — list */}
-      <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid var(--border)" }}>
-
-        {/* Tab bar */}
-        <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => { setTab(t.id); setSelected(null); }} style={{
-              flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              padding: "14px 0", background: "none", border: "none", cursor: "pointer",
-              borderBottom: tab === t.id ? "2px solid var(--accent)" : "2px solid transparent",
-              color: tab === t.id ? "var(--accent)" : "var(--text-2)",
-              fontSize: 13, fontWeight: 600, transition: "all 0.15s",
-            }}>
-              <t.icon size={16} weight={tab === t.id ? "fill" : "regular"} />
-              {t.label}
-              {t.unread > 0 && (
-                <span style={{ background: "var(--accent)", color: "#fff", borderRadius: 10, fontSize: 10, fontWeight: 800, padding: "1px 6px", minWidth: 18, textAlign: "center" }}>
-                  {t.unread}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Toolbar */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px", borderBottom: "1px solid var(--border)" }}>
-          <span style={{ fontSize: 11, color: "var(--text-2)" }}>
-            {filtered.length} message{filtered.length !== 1 ? "s" : ""}
-            {unreadCount > 0 && ` · ${unreadCount} non lu${unreadCount > 1 ? "s" : ""}`}
-          </span>
-          {data.unread_total > 0 && (
-            <button onClick={markAllRead} style={{ display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", cursor: "pointer", fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>
-              <CheckCircle size={13} /> Tout lire
-            </button>
-          )}
-        </div>
-
-        {/* Message list */}
-        <div style={{ flex: 1, overflowY: "auto" }}>
-          {loading ? (
-            <div style={{ padding: 32, textAlign: "center", color: "var(--text-2)", fontSize: 13 }}>Chargement…</div>
-          ) : filtered.length === 0 ? (
-            <div style={{ padding: 40, textAlign: "center", color: "var(--text-2)" }}>
-              <Envelope size={36} style={{ opacity: 0.3, marginBottom: 10, display: "block", margin: "0 auto 10px" }} />
-              <div style={{ fontSize: 13 }}>Aucun message pour l'instant</div>
-              <div style={{ fontSize: 11, marginTop: 4 }}>Les messages apparaissent après vos matchs</div>
+    <section className="club-inbox" aria-label="Boîte mail">
+      <header className="inbox-toolbar">
+        <h1 className="font-heading"><Envelope size={24} /> Boîte mail</h1>
+        <button type="button" className="btn-secondary" disabled={!unread || busy}
+          onClick={markAllRead}><CheckCircle size={16} /> Tout marquer comme lu</button>
+      </header>
+      {error && <div role="alert" className="inbox-error">{error}
+        <button type="button" className="btn-secondary" onClick={load}>Actualiser</button>
+      </div>}
+      <div className="inbox-panels" data-open={Boolean(selected)}>
+        <div className="inbox-list-panel">
+          <div className="inbox-filters">
+            <div className="inbox-tabs" role="group" aria-label="Dossiers">
+              {[["all", "Reçus"], ["unread", `Non lus (${unread})`], ["archive", "Archives"]].map(([id, label]) => (
+                <button type="button" key={id} aria-pressed={view === id}
+                  onClick={() => { setView(id); setSelectedId(null); }}>{label}</button>
+              ))}
             </div>
-          ) : (
-            filtered.map(msg => (
-              <MessageRow
-                key={msg.id}
-                msg={msg}
-                selected={selected?.id === msg.id}
-                onClick={() => handleSelect(msg)}
-              />
-            ))
-          )}
+            <input type="search" aria-label="Rechercher dans les messages" placeholder="Rechercher un message"
+              value={query} onChange={event => setQuery(event.target.value)} />
+            <select aria-label="Catégorie" value={category} onChange={event => setCategory(event.target.value)}>
+              <option value="all">Toutes les catégories</option>
+              {Object.entries(categories).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            </select>
+          </div>
+          <div className="inbox-list">
+            {loading ? <p className="inbox-empty" role="status">Chargement…</p>
+              : filtered.length === 0 ? <p className="inbox-empty">Aucun message dans cette vue.</p>
+                : filtered.map(message => <MessageRow key={message.id} msg={message}
+                  selected={selectedId === message.id} disabled={busy} onClick={() => {
+                    setSelectedId(message.id);
+                    if (!message.read && !message.archived) updateMessage(message, "read", true);
+                  }} />)}
+          </div>
+        </div>
+        <div className="inbox-reader">
+          <AnimatePresence mode="wait">
+            {selected ? <MessageDetail key={selected.id} msg={selected} onBack={() => setSelectedId(null)}>
+              {selected.type === "match_preview" && <TrainingSuggestions key={selected.id} message={selected} />}
+              {selected.offer_id && <p role="status">{({
+                pending: "Réponse attendue", answered: "Réponse envoyée",
+                accepted: "Offre acceptée", rejected: "Offre refusée",
+                withdrawn: "Offre retirée", cancelled: "Offre annulée",
+                closed: "Offre clôturée",
+              })[selected.offer_status]}</p>}
+              {selected.scout_status === "signed" && <p role="status">Le joueur a rejoint votre équipe.</p>}
+              {selected.scout_status === "unavailable" && <p role="status">Ce prospect est sorti du vivier.</p>}
+              {selected.scout_status === "signed" && (
+                <button type="button" className="btn-primary" onClick={() => onNavigate?.("roster")}>
+                  Voir l’effectif
+                </button>
+              )}
+              {destination && (!selected.offer_id || selected.offer_status === "pending") &&
+                (!selected.scout_status || selected.scout_status === "available") &&
+                <button type="button" className="btn-primary"
+                  onClick={() => onNavigate?.(destination[0], selected.offer_id || selected.scout_player_id)}>
+                  {selected.offer_id ? "Ouvrir cette offre" : selected.scout_player_id ? "Voir le prospect" : destination[1]}
+                </button>}
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => updateMessage(selected, "read", !selected.read)}>
+                {selected.read ? "Marquer comme non lu" : "Marquer comme lu"}
+              </button>
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => updateMessage(selected, "archived", !selected.archived)}>
+                {selected.archived ? "Restaurer" : "Archiver"}
+              </button>
+            </MessageDetail> : <div className="inbox-empty inbox-placeholder">
+              <EnvelopeOpen size={42} /> Sélectionne un message
+            </div>}
+          </AnimatePresence>
         </div>
       </div>
-
-      {/* Right panel — detail */}
-      <div style={{ padding: 28, overflowY: "auto" }}>
-        <AnimatePresence mode="wait">
-          {selected ? (
-            <MessageDetail key={selected.id} msg={selected} onBack={() => setSelected(null)} />
-          ) : (
-            <motion.div
-              key="empty"
-              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-2)" }}
-            >
-              <EnvelopeOpen size={48} style={{ opacity: 0.2, marginBottom: 12 }} />
-              <div style={{ fontSize: 14 }}>Sélectionnez un message</div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </div>
+    </section>
   );
 };
 
 export default InboxPage;
+

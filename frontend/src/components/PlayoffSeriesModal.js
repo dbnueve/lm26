@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from "react";
+import "./AnalysisProfiles.css";
 import { motion } from "framer-motion";
 import { Trophy, Lightning, GameController, Star, Sword } from "@phosphor-icons/react";
-import axios from "axios";
-import { API } from "../shared";
+import { API_CLIENT } from "../shared";
 import TeamLogo from "./TeamLogo";
 import MatchTimeline from "./MatchTimeline";
+import MatchItemSlots from "./MatchItemSlots";
 import DraftSystem from "./DraftSystem";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 
@@ -62,7 +63,7 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
       enemy_bans: draftState.enemy_bans || [],
     } : null;
     try {
-      const res = await axios.post(API + "/playoffs/play", { match_id: match.id, user_draft: userDraft });
+      const res = await API_CLIENT.post("/playoffs/play", { match_id: match.id, user_draft: userDraft });
       // Store new score — applied only after user clicks through timeline
       pendingScoreRef.current = { t1: res.data.series_score.team1, t2: res.data.series_score.team2 };
       setGameResult(res.data.game);
@@ -154,7 +155,10 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
           ? <img loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${toDDragonKey(p.champion)}.png`} alt={p.champion} style={{ width: 28, height: 28, borderRadius: 3 }} onError={e => { e.currentTarget.style.display = "none"; }} />
           : <span />
         }
-        <span style={{ fontWeight: 500, fontSize: 13 }}>{p.player_name || p.position}</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="broadcast-player-name">{p.player_name || p.position}</div>
+          <MatchItemSlots player={p} />
+        </div>
         <span className="font-stats" style={{ textAlign: "center", fontWeight: 700 }}>
           <span style={{ color: "var(--success)" }}>{p.kills}</span>
           <span style={{ color: "var(--text-2)" }}>/</span>
@@ -247,12 +251,16 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
 
   return (
     <motion.div className="modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <motion.div style={{ background: "var(--bg)", width: "95%", maxWidth: 1100, maxHeight: "90vh", overflow: "auto", borderRadius: 4 }} initial={{ scale: 0.9 }} animate={{ scale: 1 }}>
+      <motion.div
+        className={phase === "timeline" ? "match-screen-full" : "analysis-profile detail-series-box"}
+        role="dialog" aria-modal="true" aria-label="Série de playoffs"
+        initial={{ scale: 0.9 }} animate={{ scale: 1 }}
+      >
 
         {/* Header */}
-        <div className="match-header">{renderSeriesScore()}</div>
+        {phase !== "timeline" && <div className="match-header champion-profile-series-header">{renderSeriesScore()}</div>}
 
-        <div style={{ padding: 24 }}>
+        <div className={phase === "timeline" ? "match-screen-content" : undefined} style={{ padding: phase === "timeline" ? 0 : 24 }}>
           {phase === "pre" && (
             <div style={{ textAlign: "center" }}>
               <h3 className="font-heading" style={{ fontSize: 22, marginBottom: 8 }}>
@@ -290,13 +298,15 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
             <MatchTimeline
               phases={gameResult.phases || []}
               events={gameResult.events || []}
+              goldTimeline={gameResult.gold_timeline || []}
               team1Abbr={isTeam1 ? userTeam.abbr : oppTeam?.abbr}
               team2Abbr={isTeam1 ? oppTeam?.abbr : userTeam.abbr}
+              team1Id={match.team1}
+              team2Id={match.team2}
               team1Stats={gameResult.team1_stats || []}
               team2Stats={gameResult.team2_stats || []}
               duration={gameResult.duration}
-              winnerTeam={gameResult.winner === match.team1 ? 1 : 2}
-              userIsTeam1={isTeam1}
+              seriesLabel={`BO${match.best_of || 5} · ${t1Wins}–${t2Wins}`}
               onContinue={() => {
                 if (pendingScoreRef.current) {
                   setT1Wins(pendingScoreRef.current.t1);

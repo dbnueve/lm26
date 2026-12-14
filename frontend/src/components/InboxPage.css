@@ -1,0 +1,71 @@
+.club-inbox {
+  min-width: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.inbox-toolbar, .inbox-actions, .inbox-tabs, .inbox-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inbox-toolbar {
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-toolbar h1 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 24px;
+}
+.inbox-panels {
+  display: grid;
+  grid-template-columns: minmax(265px, 34%) minmax(0, 1fr);
+  height: max(360px, calc(100dvh - 135px));
+}
+.inbox-list-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+.inbox-filters {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-tabs button, .inbox-filters input, .inbox-filters select {
+  min-width: 0;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+.inbox-tabs button { cursor: pointer; }
+.inbox-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+.inbox-list { overflow-y: auto; min-height: 0; }
+.inbox-row { width: 100%; text-align: left; border: 0; font: inherit; }
+.inbox-row:hover:not(:disabled) { background: var(--surface-2) !important; }
+.inbox-row:focus-visible { outline-offset: -2px; }
+.inbox-reader { overflow: auto; padding: 22px; min-width: 0; overflow-wrap: anywhere; }
+.inbox-actions { margin-bottom: 18px; }
+.inbox-empty { padding: 24px; color: var(--text-2); text-align: center; }
+.inbox-placeholder { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; }
+.inbox-error { padding: 10px 16px; color: var(--danger); }
+@media (max-width: 700px) {
+  .inbox-panels { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .inbox-list-panel { border-right: 0; }
+  .inbox-panels[data-open="true"] .inbox-list-panel,
+  .inbox-panels[data-open="false"] .inbox-reader { display: none; }
+  .inbox-reader { padding: 16px; }
+}

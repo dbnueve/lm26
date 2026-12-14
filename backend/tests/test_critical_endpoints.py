@@ -156,6 +156,31 @@ class TestDraftFlow:
         r = fresh_game.get("/api/draft/suggest")
         assert r.status_code == 200
 
+    def test_grid_red_side_draft_uses_blue_opener_and_requested_patch(self, fresh_game):
+        assert fresh_game.post("/api/teams/select/g2").status_code == 200
+        matches = fresh_game.get("/api/schedule").json()
+        match = next(match for match in matches if match["team2"] == "g2")
+        from app_state import GAME_STATE
+
+        future = fresh_game.post("/api/draft/start", json={"match_id": match["id"], "patch": "16.16"})
+        assert future.status_code == 422
+        GAME_STATE["season"] = 2027
+        response = fresh_game.post("/api/draft/start", json={"match_id": match["id"], "patch": "16.16"})
+        assert response.status_code == 200
+        draft = response.json()
+        assert draft["user_side"] == "red"
+        assert draft["grid_patch"] == "16.16"
+        assert draft["enemy_team_id"] == match["team1"]
+        assert draft["step"] == len(draft["enemy_bans"]) == 1
+        assert draft["current_turn"] == "user"
+        suggestions = fresh_game.get("/api/draft/suggest").json()
+        assert suggestions["grid_patch"] == "16.16"
+        assert any(pick["grid"] for pick in suggestions["suggestions"])
+        ban = suggestions["suggestions"][0]["champion"]
+        response = fresh_game.post("/api/draft/action", json={"action": "ban", "champion": ban})
+        assert response.status_code == 200
+        assert response.json()["step"] == 3
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Schedule / standings / stats
@@ -243,6 +268,30 @@ class TestTacticsTraining:
     def test_tactics_get_set(self, fresh_game):
         r = fresh_game.get("/api/tactics")
         assert r.status_code == 200
+
+    def test_scrim_reports_without_advancing_the_season(self, fresh_game):
+        state = fresh_game.get("/api/game/state").json()
+        opponent = next(team["id"] for team in fresh_game.get("/api/teams").json() if team["id"] != state["user_team"])
+        response = fresh_game.post("/api/training/scrim", params={"opponent_id": opponent, "strong_side": "top"})
+        assert response.status_code == 200, response.text
+        report = response.json()
+        assert set(report["ganks"]) == {"top", "mid", "bot"}
+        assert isinstance(report["gold_diff_15"], int)
+        assert fresh_game.get("/api/game/state").json() == state
+        assert fresh_game.post(
+            "/api/training/scrim", params={"opponent_id": state["user_team"], "strong_side": "top"}
+        ).status_code == 400
+
+    def test_scouting_watchlist_survives_reload(self, fresh_game):
+        player = fresh_game.get("/api/scouting/all").json()[0]["id"]
+        path = f"/api/scouting/watchlist/{player}"
+        for _ in range(2):
+            response = fresh_game.put(path, params={"followed": "true"})
+            assert response.status_code == 200, response.text
+            assert response.json() == [player]
+        assert fresh_game.post("/api/saves/1/load").status_code == 200
+        assert fresh_game.get("/api/scouting/watchlist").json() == [player]
+        assert fresh_game.put(path, params={"followed": "false"}).json() == []
 
     def test_inbox(self, fresh_game):
         r = fresh_game.get("/api/inbox")

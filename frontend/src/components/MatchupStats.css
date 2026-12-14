@@ -1,0 +1,88 @@
+.matchup-view-nav,
+.matchup-opponents,
+.matchup-games-heading,
+.matchup-games-heading > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.matchup-view-nav,
+.matchup-filters {
+  margin-bottom: 16px;
+}
+
+.matchup-stats {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.matchup-stats h3 {
+  margin: 20px 0 10px;
+}
+
+.matchup-filters,
+.matchup-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+
+.matchup-filters label,
+.matchup-summary > div {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.matchup-filters select,
+.matchup-summary > div {
+  color: var(--text-1);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.matchup-filters select {
+  width: 100%;
+}
+
+.matchup-summary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-summary span,
+.matchup-note,
+.matchup-scroll small {
+  color: var(--text-2);
+}
+
+.matchup-games-heading {
+  justify-content: space-between;
+}
+
+.matchup-scroll {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.matchup-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.matchup-scroll td,
+.matchup-scroll th {
+  padding: 8px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.matchup-scroll thead {
+  background: var(--surface-1);
+}

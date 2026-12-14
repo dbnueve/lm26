@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Trophy, Calendar, GameController, Play } from "@phosphor-icons/react";
+import { Trophy, Calendar, GameController, Play, Lightning, Shield, TrendUp } from "@phosphor-icons/react";
 import TeamLogo from "./TeamLogo";
 import PlayerCard from "./PlayerCard";
 import PlayerDetailModal from "./PlayerDetailModal";
@@ -15,37 +15,63 @@ const ROUND_LABELS = {
   grand_final: "Grande Finale",
 };
 
-/* ── Sous-composants ──────────────────────────────────────── */
-
-const StatNumber = ({ value, color, label }) => (
-  <div>
-    <div className="font-stats" style={{ fontSize: 26, fontWeight: 500, color, lineHeight: 1.1 }}>{value}</div>
-    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 3, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
+const StatNumber = ({ value, color, label, icon: Icon }) => (
+  <div style={{
+    background: "var(--surface-2)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius)",
+    padding: "12px 14px",
+    display: "flex",
+    flexDirection: "column",
+    justify: "space-between",
+    position: "relative",
+    overflow: "hidden"
+  }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
+      <span style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
+      {Icon && <Icon size={14} style={{ color: color || "var(--text-3)" }} />}
+    </div>
+    <div className="font-stats" style={{ fontSize: 24, fontWeight: 600, color: color || "var(--text-1)", lineHeight: 1.1 }}>{value}</div>
   </div>
 );
 
-const CardHeader = ({ icon: Icon, title, iconColor }) => (
-  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
-    {Icon && <Icon size={15} style={{ color: iconColor || "var(--text-2)" }} />}
-    <span className="text-label">{title}</span>
+const CardHeader = ({ icon: Icon, title, iconColor, badge }) => (
+  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 16 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      {Icon && (
+        <div style={{
+          padding: 6,
+          background: "var(--surface-2)",
+          borderRadius: "var(--radius-xs)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center"
+        }}>
+          <Icon size={15} style={{ color: iconColor || "var(--accent)" }} />
+        </div>
+      )}
+      <span style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-1)" }}>{title}</span>
+    </div>
+    {badge && <div>{badge}</div>}
   </div>
 );
 
 const StatRow = ({ label, value, valueColor }) => (
   <div style={{
     display: "flex", justifyContent: "space-between", alignItems: "center",
-    padding: "7px 0",
-    borderBottom: "1px solid var(--border)",
+    padding: "9px 12px",
+    borderRadius: "var(--radius-xs)",
+    background: "var(--surface-2)",
+    border: "1px solid var(--border)",
     fontSize: 13,
+    marginBottom: 6
   }}>
-    <span style={{ color: "var(--text-2)" }}>{label}</span>
-    <span className="font-stats" style={{ fontWeight: 500, color: valueColor || "var(--text-1)" }}>{value}</span>
+    <span style={{ color: "var(--text-2)", fontWeight: 500 }}>{label}</span>
+    <span className="font-stats" style={{ fontWeight: 600, color: valueColor || "var(--text-1)" }}>{value}</span>
   </div>
 );
 
-/* ── Dashboard ────────────────────────────────────────────── */
-
-const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, playoffsData, onPlayMatch, onPlayPlayoffMatch, onSeasonStart, playMatchLabel, playMatchDisabled }) => {
+const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, patchLabel, playoffsData, onPlayMatch, onPlayPlayoffMatch, onSeasonStart, playMatchLabel, playMatchDisabled }) => {
   const [detailPlayer, setDetailPlayer] = useState(null);
 
   const nextRegularMatch = useMemo(() =>
@@ -89,60 +115,76 @@ const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, playoffs
   const weekMatches = schedule.filter(m => m.week === currentWeek);
 
   return (
-    <div className="animate-slide-up" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="animate-slide-up" style={{ display: "flex", flexDirection: "column", gap: 20, paddingBottom: 40 }}>
 
-      {/* Page title */}
-      <div>
-        <h2 className="font-heading" style={{ fontSize: 22, letterSpacing: "-0.02em" }}>Tableau de bord</h2>
-        <div style={{ fontSize: 13, color: "var(--text-2)", marginTop: 2 }}>
-          {splitStatus?.split_label || "Saison en cours"}
-        </div>
-      </div>
-
-      {/* Top row : Team overview / Next match / Team stats */}
-      <div className="grid-3">
-
-        {/* Team overview */}
-        <div className="card" style={{ padding: 18 }}>
-          <CardHeader title="Équipe" />
-          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16 }}>
-            <div style={{
-              width: 52, height: 52,
-              background: "var(--surface-2)",
-              borderRadius: "var(--radius)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              flexShrink: 0,
-            }}>
-              <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={38} />
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>{userTeam.name}</div>
-              <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
-                {userTeam.league || "LEC"}
-              </div>
+      {/* Header Banner */}
+      <header className="dashboard-hero">
+        <div className="dashboard-hero-identity">
+          <div className="dashboard-hero-logo">
+            <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={44} />
+          </div>
+          <div>
+            <span className="chip chip-accent">{userTeam.league || "LEC"}</span>
+            <h1>{userTeam.name}</h1>
+            <div className="dashboard-context">
+              <span>{phase === "preseason" ? "Mercato ouvert" : (splitStatus?.split_label || "Saison régulière")}</span>
+              {patchLabel && <span>Patch {patchLabel}</span>}
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12 }}>
-            <StatNumber value={teamStanding?.rank || "-"} color="var(--accent)" label="Position" />
-            <StatNumber value={userTeam.wins}  color="var(--success)" label="Victoires" />
-            <StatNumber value={userTeam.losses} color="var(--danger)"  label="Défaites" />
+        </div>
+      </header>
+
+      {/* Bento Grid Top Section */}
+      <div className="dashboard-overview">
+
+        {/* 1. Team Overview & Key Stats */}
+        <div className="card" style={{ padding: 20, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div>
+            <CardHeader icon={Shield} title="Aperçu Équipe" iconColor="var(--accent)" />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 16 }}>
+              <StatNumber value={teamStanding?.rank ? `#${teamStanding.rank}` : "-"} color="var(--accent)" label="Rang" icon={Trophy} />
+              <StatNumber value={userTeam.wins} color="var(--success)" label="Victoires" />
+              <StatNumber value={userTeam.losses} color="var(--danger)" label="Défaites" />
+            </div>
+          </div>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)", marginBottom: 6 }}>
+              <span>Ratio Victoires / Défaites</span>
+              <span className="font-stats" style={{ color: "var(--text-1)", fontWeight: 600 }}>
+                {userTeam.wins + userTeam.losses > 0 ? Math.round((userTeam.wins / (userTeam.wins + userTeam.losses)) * 100) : 0}%
+              </span>
+            </div>
+            <div className="progress-bar">
+              <div className="progress-fill" style={{
+                width: `${userTeam.wins + userTeam.losses > 0 ? (userTeam.wins / (userTeam.wins + userTeam.losses)) * 100 : 0}%`,
+                background: "var(--success)"
+              }} />
+            </div>
           </div>
         </div>
 
-        {/* Next match */}
-        <div className="card" style={{ padding: 18 }}>
+        {/* 2. Next Match Hero Card */}
+        <div className="card dashboard-match" style={{
+          padding: 22,
+          background: "linear-gradient(145deg, var(--surface-1) 38%, var(--accent-dim))",
+          borderColor: "var(--accent-border)",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          boxShadow: "var(--shadow-accent)"
+        }}>
           <CardHeader icon={GameController} title="Prochain match" iconColor="var(--accent)" />
 
           {phase === "preseason" ? (
-            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-              <div className="chip chip-amber" style={{ marginBottom: 12, display: "block", textAlign: "center", padding: "8px 12px" }}>
-                Pré-saison — Mercato ouvert
+            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} style={{ textAlign: "center", padding: "10px 0" }}>
+              <div className="chip chip-amber" style={{ marginBottom: 12, padding: "6px 14px", display: "inline-flex" }}>
+                Période de transferts ouverte
               </div>
-              <div style={{ fontSize: 12, color: "var(--text-2)", marginBottom: 14, textAlign: "center" }}>
-                Finalisez vos transferts puis lancez la saison
+              <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 18 }}>
+                Préparez votre effectif avant de lancer le coup d'envoi de la saison officielle.
               </div>
-              <button className="btn-primary" style={{ width: "100%" }} onClick={onSeasonStart} data-testid="start-season-btn">
-                <Play size={16} style={{ marginRight: 6 }} />
+              <button className="btn-primary" style={{ width: "100%", padding: "10px 20px" }} onClick={onSeasonStart} data-testid="start-season-btn">
+                <Play size={16} style={{ marginRight: 8 }} />
                 Lancer la saison
               </button>
             </motion.div>
@@ -152,20 +194,38 @@ const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, playoffs
             const opp = standings.find(t => t.id === oppId);
             return (
               <div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 20, marginBottom: 16 }}>
-                  <div style={{ textAlign: "center" }}>
-                    <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={44} />
-                    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>Vous</div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", marginBottom: 16 }}>
+                  <div style={{ textAlign: "center", flex: 1 }}>
+                    <div style={{ width: 52, height: 52, margin: "0 auto 8px", background: "var(--surface-2)", borderRadius: "var(--radius)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid var(--border-strong)" }}>
+                      <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={36} />
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700 }}>{userTeam.name}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-2)" }}>Domicile</div>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-2)" }}>VS</div>
-                  <div style={{ textAlign: "center" }}>
-                    <TeamLogo teamId={oppId} abbr={opp?.abbr || oppId} size={44} />
-                    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>{opp?.abbr || oppId}</div>
+
+                  <div style={{ padding: "0 12px", textAlign: "center" }}>
+                    <div className="font-stats" style={{ fontSize: 16, fontWeight: 700, color: "var(--accent)" }}>VS</div>
+                    <div style={{ fontSize: 10, color: "var(--text-2)", textTransform: "uppercase", marginTop: 2 }}>Semaine {nextRegularMatch.week}</div>
+                  </div>
+
+                  <div style={{ textAlign: "center", flex: 1 }}>
+                    <div style={{ width: 52, height: 52, margin: "0 auto 8px", background: "var(--surface-2)", borderRadius: "var(--radius)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid var(--border-strong)" }}>
+                      <TeamLogo teamId={oppId} abbr={opp?.abbr || oppId} size={36} />
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700 }}>{opp?.name || oppId}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-2)" }}>Extérieur</div>
                   </div>
                 </div>
-                <button className="btn-primary" style={{ width: "100%", opacity: playMatchDisabled ? 0.6 : 1 }} onClick={() => !playMatchDisabled && onPlayMatch(nextRegularMatch)} disabled={playMatchDisabled} data-testid="play-match-btn">
-                  <GameController size={16} style={{ marginRight: 6 }} />
-                  {playMatchLabel || "Jouer le match"}
+
+                <button
+                  className="btn-primary"
+                  style={{ width: "100%", padding: "10px 20px", opacity: playMatchDisabled ? 0.6 : 1 }}
+                  onClick={() => !playMatchDisabled && onPlayMatch(nextRegularMatch)}
+                  disabled={playMatchDisabled}
+                  data-testid="play-match-btn"
+                >
+                  <GameController size={18} style={{ marginRight: 8 }} />
+                  {playMatchLabel || "Lancer la simulation du match"}
                 </button>
               </div>
             );
@@ -173,71 +233,74 @@ const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, playoffs
             const opp = nextPlayoffMatch.team1 === userTeam.id ? nextPlayoffMatch.team2_data : nextPlayoffMatch.team1_data;
             return (
               <div>
-                <div className="chip chip-accent" style={{ marginBottom: 12, display: "inline-flex" }}>
-                  PLAYOFFS — {ROUND_LABELS[nextPlayoffMatch.round] || nextPlayoffMatch.round}
+                <div style={{ textAlign: "center", marginBottom: 12 }}>
+                  <span className="chip chip-accent">PLAYOFFS — {ROUND_LABELS[nextPlayoffMatch.round] || nextPlayoffMatch.round}</span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 20, marginBottom: 16 }}>
-                  <div style={{ textAlign: "center" }}>
-                    <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={44} />
-                    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>Vous</div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+                  <div style={{ textAlign: "center", flex: 1 }}>
+                    <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={40} />
+                    <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>{userTeam.abbr}</div>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-2)" }}>VS</div>
-                  <div style={{ textAlign: "center" }}>
-                    <TeamLogo teamId={opp?.id} abbr={opp?.abbr} size={44} />
-                    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>{opp?.abbr}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-2)" }}>VS</div>
+                  <div style={{ textAlign: "center", flex: 1 }}>
+                    <TeamLogo teamId={opp?.id} abbr={opp?.abbr} size={40} />
+                    <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>{opp?.abbr}</div>
                   </div>
                 </div>
-                <button className="btn-primary" style={{ width: "100%" }} onClick={() => onPlayPlayoffMatch?.(nextPlayoffMatch)} data-testid="play-match-btn">
-                  <GameController size={16} style={{ marginRight: 6 }} />
-                  Jouer le match (Bo5)
+                <button className="btn-primary" style={{ width: "100%", padding: "10px 20px" }} onClick={() => onPlayPlayoffMatch?.(nextPlayoffMatch)} data-testid="play-match-btn">
+                  <GameController size={18} style={{ marginRight: 8 }} />
+                  Jouer le match des Playoffs (Bo5)
                 </button>
               </div>
             );
           })() : (
-            <div style={{ textAlign: "center", color: "var(--text-2)", fontSize: 13, paddingTop: 12 }}>
-              Aucun match programmé
+            <div style={{ textAlign: "center", color: "var(--text-2)", fontSize: 13, padding: "20px 0" }}>
+              Aucun match programmé pour le moment.
             </div>
           )}
         </div>
 
-        {/* Team stats */}
-        <div className="card" style={{ padding: 18 }}>
-          <CardHeader title="Statistiques" />
-          <StatRow label="Rating moyen" value={avgRating} valueColor="var(--accent)" />
-          <StatRow label="KDA moyen"    value={avgKda} />
-          <StatRow label="Moral moyen"  value={avgMoral} valueColor="var(--success)" />
-          <StatRow label="Joueurs"      value={userTeam.players?.length || 0} />
+        {/* 3. Team Stats Summary */}
+        <div className="card" style={{ padding: 20 }}>
+          <CardHeader icon={TrendUp} title="Performance Roster" iconColor="var(--success)" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <StatRow label="Rating Moyen" value={avgRating} valueColor="var(--accent)" />
+            <StatRow label="KDA Moyen" value={avgKda} />
+            <StatRow label="Moral Global" value={avgMoral} valueColor="var(--success)" />
+            <StatRow label="Effectif Actif" value={`${userTeam.players?.length || 0} joueurs`} />
+          </div>
         </div>
+
       </div>
 
-      {/* Second row : Standings + Calendar */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      {/* Second Row : Standings + Schedule */}
+      <div className="dashboard-schedule">
 
-        {/* Compact standings */}
-        <div className="card" style={{ padding: 18 }}>
-          <CardHeader icon={Trophy} title="Classement" iconColor="var(--amber)" />
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {/* Standings */}
+        <div className="card" style={{ padding: 20 }}>
+          <CardHeader icon={Trophy} title="Classement de la Ligue" iconColor="var(--amber)" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 320, overflowY: "auto" }}>
             {standings.slice(0, 10).map((team, i) => {
               const isUser = team.id === userTeam.id;
               return (
                 <div key={team.id} style={{
-                  display: "flex", alignItems: "center", gap: 10,
-                  padding: "5px 8px",
+                  display: "flex", alignItems: "center", gap: 12,
+                  padding: "8px 12px",
                   borderRadius: "var(--radius-xs)",
-                  background: isUser ? "var(--accent-dim)" : "transparent",
-                  border: isUser ? "1px solid var(--accent-border)" : "1px solid transparent",
+                  background: isUser ? "var(--accent-dim)" : "var(--surface-2)",
+                  border: isUser ? "1px solid var(--accent-border)" : "1px solid var(--border)",
                 }}>
                   <span className="font-stats" style={{
-                    width: 18, textAlign: "right", fontSize: 12,
+                    width: 22, textAlign: "center", fontSize: 12,
                     color: i < 3 ? "var(--amber)" : "var(--text-2)",
-                    fontWeight: 600,
+                    fontWeight: 700,
                   }}>{i + 1}</span>
-                  <TeamLogo teamId={team.id} abbr={team.abbr} size={20} />
-                  <span style={{ flex: 1, fontSize: 13, fontWeight: isUser ? 700 : 400 }}>{team.abbr}</span>
+                  <TeamLogo teamId={team.id} abbr={team.abbr} size={22} />
+                  <span style={{ flex: 1, fontSize: 13, fontWeight: isUser ? 700 : 500 }}>{team.name}</span>
                   <span className="font-stats" style={{ fontSize: 12 }}>
-                    <span style={{ color: "var(--success)" }}>{team.wins}</span>
-                    <span style={{ color: "var(--text-2)" }}> - </span>
-                    <span style={{ color: "var(--danger)" }}>{team.losses}</span>
+                    <span style={{ color: "var(--success)", fontWeight: 700 }}>{team.wins}V</span>
+                    <span style={{ color: "var(--text-2)", margin: "0 4px" }}>-</span>
+                    <span style={{ color: "var(--danger)", fontWeight: 700 }}>{team.losses}D</span>
                   </span>
                 </div>
               );
@@ -245,63 +308,63 @@ const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, playoffs
           </div>
         </div>
 
-        {/* Calendar week */}
-        <div className="card" style={{ padding: 18 }}>
-          <CardHeader icon={Calendar} title={`Semaine ${currentWeek}`} iconColor="var(--accent)" />
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {weekMatches.map((m, idx) => {
+        {/* Calendar Week */}
+        <div className="card" style={{ padding: 20 }}>
+          <CardHeader icon={Calendar} title={`Agenda — Semaine ${currentWeek}`} iconColor="var(--accent)" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 320, overflowY: "auto" }}>
+            {weekMatches.length === 0 ? (
+              <div style={{ textAlign: "center", color: "var(--text-2)", padding: 20 }}>Aucun match cette semaine.</div>
+            ) : weekMatches.map((m, idx) => {
               const isUserMatch = m.team1 === userTeam.id || m.team2 === userTeam.id;
               const t1 = standings.find(t => t.id === m.team1);
               const t2 = standings.find(t => t.id === m.team2);
               return (
                 <div key={idx} style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  padding: "5px 8px",
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: "9px 12px",
                   borderRadius: "var(--radius-xs)",
-                  background: isUserMatch ? "var(--accent-dim)" : "transparent",
+                  background: isUserMatch ? "var(--accent-dim)" : "var(--surface-2)",
                   border: `1px solid ${isUserMatch ? "var(--accent-border)" : "var(--border)"}`,
                 }}>
-                  <TeamLogo teamId={m.team1} abbr={t1?.abbr || m.team1} size={18} />
-                  <span style={{ fontSize: 12, fontWeight: m.team1 === userTeam.id ? 700 : 400 }}>{t1?.abbr || m.team1}</span>
-                  {m.played ? (
-                    <span className="font-stats" style={{ fontSize: 12, margin: "0 4px", color: "var(--text-2)" }}>
-                      {m.score1}–{m.score2}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: 11, margin: "0 4px", color: "var(--text-2)" }}>vs</span>
-                  )}
-                  <TeamLogo teamId={m.team2} abbr={t2?.abbr || m.team2} size={18} />
-                  <span style={{ fontSize: 12, fontWeight: m.team2 === userTeam.id ? 700 : 400 }}>{t2?.abbr || m.team2}</span>
-                  {m.played && isUserMatch && (
-                    <span style={{
-                      marginLeft: "auto", fontSize: 11, fontWeight: 600,
-                      color: m.winner === userTeam.id ? "var(--success)" : "var(--danger)",
-                    }}>
-                      {m.winner === userTeam.id ? "Victoire" : "Défaite"}
-                    </span>
-                  )}
-                  {!m.played && isUserMatch && (
-                    <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>À jouer</span>
-                  )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
+                    <TeamLogo teamId={m.team1} abbr={t1?.abbr || m.team1} size={20} />
+                    <span style={{ fontSize: 12, fontWeight: m.team1 === userTeam.id ? 700 : 500 }}>{t1?.abbr || m.team1}</span>
+                  </div>
+
+                  <div style={{ textAlign: "center", padding: "0 8px" }}>
+                    {m.played ? (
+                      <span className="font-stats" style={{ fontSize: 12, fontWeight: 700, color: "var(--text-1)" }}>
+                        {m.score1} — {m.score2}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 600 }}>VS</span>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, justifyContent: "flex-end" }}>
+                    <span style={{ fontSize: 12, fontWeight: m.team2 === userTeam.id ? 700 : 500 }}>{t2?.abbr || m.team2}</span>
+                    <TeamLogo teamId={m.team2} abbr={t2?.abbr || m.team2} size={20} />
+                  </div>
                 </div>
               );
             })}
           </div>
         </div>
+
       </div>
 
-      {/* Starting roster */}
-      <div className="card" style={{ padding: 18 }}>
-        <CardHeader title="Composition titulaire" />
-        <div className="grid-5">
+      {/* Starting Roster Section */}
+      <div className="card" style={{ padding: 20 }}>
+        <CardHeader icon={Lightning} title="Composition Titulaire Active" iconColor="var(--purple)" />
+        <div className="dashboard-roster">
           {["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(pos => {
             const player = starters.find(p => p.position === pos);
             return player ? (
               <PlayerCard key={player.id} player={player} onSelect={setDetailPlayer} />
             ) : (
-              <div key={pos} className="card" style={{ padding: 20, textAlign: "center", opacity: 0.45 }}>
+              <div key={pos} className="card" style={{ padding: 24, textAlign: "center", opacity: 0.5, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
                 <span className={"pos-badge pos-" + pos}>{pos}</span>
-                <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-2)" }}>Vacant</div>
+                <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-2)", fontWeight: 500 }}>Poste Vacant</div>
               </div>
             );
           })}
