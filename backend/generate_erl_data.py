@@ -20,7 +20,7 @@ from collections import defaultdict
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent
-CSV_DIR = SCRIPT_DIR.parent  # CSVs live in project root, not backend/
+CSV_DIR = SCRIPT_DIR.parent / "data"
 
 POS_MAP = {"top": "TOP", "jng": "JUNGLE", "mid": "MID", "bot": "ADC", "sup": "SUPPORT"}
 

@@ -11,7 +11,7 @@ from statistics import mean
 from champion_season import POSITIONS
 from csv_erl_data import SCOUTING_PLAYERS
 
-CSV_2026 = Path(__file__).resolve().parent.parent / "2026_LoL_esports_match_data_from_OraclesElixir.csv"
+CSV_2026 = Path(__file__).resolve().parent.parent / "data" / "2026_LoL_esports_match_data_from_OraclesElixir.csv"
 WEIGHTS = {"kda": 0.45, "kill_participation": 0.20, "gold15": 0.35}
 MIN_METRIC_GAMES = 5
 

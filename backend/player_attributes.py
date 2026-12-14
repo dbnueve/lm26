@@ -93,7 +93,7 @@ def opponent_strength(games):
 def observations():
     samples = []
     for year in (2026,):
-        path = ROOT / f"{year}_LoL_esports_match_data_from_OraclesElixir.csv"
+        path = ROOT / "data" / f"{year}_LoL_esports_match_data_from_OraclesElixir.csv"
         if not path.is_file():
             continue
         games = defaultdict(dict)

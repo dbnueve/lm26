@@ -7,7 +7,7 @@ from pathlib import Path
 
 from champion_season import POSITIONS, patch_number
 
-ORACLE_FILE = Path(__file__).resolve().parent.parent / "2026_LoL_esports_match_data_from_OraclesElixir.csv"
+ORACLE_FILE = Path(__file__).resolve().parent.parent / "data" / "2026_LoL_esports_match_data_from_OraclesElixir.csv"
 PRO_LEAGUES = {"LEC", "LCK", "LPL", "LCS", "CBLOL", "MSI", "WLDS", "FST"}
 
 

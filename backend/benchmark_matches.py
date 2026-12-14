@@ -315,7 +315,7 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--export", type=Path, default=ROOT.parent.parent / "grid_export_2026" / "matchs-grid-lm26-2026.jsonl")
-    parser.add_argument("--oracle", type=Path, default=ROOT.parent / "2026_LoL_esports_match_data_from_OraclesElixir.csv")
+    parser.add_argument("--oracle", type=Path, default=ROOT.parent / "data" / "2026_LoL_esports_match_data_from_OraclesElixir.csv")
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--seed", type=int, default=2601)
     parser.add_argument("--power", choices=("neutral", "rolling"), default="neutral")

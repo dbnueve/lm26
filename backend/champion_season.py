@@ -106,7 +106,7 @@ def _observations():
     wins = defaultdict(Counter)
     bans = defaultdict(Counter)
     for year in (2025, 2026):
-        path = ROOT.parent / f"{year}_LoL_esports_match_data_from_OraclesElixir.csv"
+        path = ROOT.parent / "data" / f"{year}_LoL_esports_match_data_from_OraclesElixir.csv"
         if not path.is_file():
             continue
         seen = set()

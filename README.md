@@ -122,7 +122,8 @@ lm26/
 │   ├── mp_sessions/          # Sauvegardes JSON MP2 générées à l'exécution
 │   ├── app_state.py           # GAME_STATE global
 │   ├── game_save_*.json       # Sauvegardes solo (3 slots)
-│   ├── active_slot.txt        # Slot actif
+│   └── active_slot.txt        # Slot actif
+├── data/
 │   └── *.csv                  # Données Oracle's Elixir
 └── frontend/
     └── src/
@@ -176,7 +177,7 @@ Les ratings sont des **notes de jeu sur 99**. Ils utilisent les percentiles par 
 
 ### Actualiser les sources de simulation
 
-Placez les deux CSV Oracle’s Elixir à la racine du dossier LM26. Les pools et les statistiques de patch utilisent les lignes renseignées jusqu’à la date de la sauvegarde. Les catalogues Riot et les drafts GRID sont enregistrés dans `backend/`.
+Placez les deux CSV Oracle’s Elixir dans `data/` à la racine du projet. Les pools et les statistiques de patch utilisent les lignes renseignées jusqu’à la date de la sauvegarde. Les catalogues Riot et les drafts GRID sont enregistrés dans `backend/`.
 
 ```powershell
 cd backend
@@ -202,12 +203,6 @@ La note est la moyenne historique de la ligue plus `24 × (percentile pondéré 
 ---
 
 ## Développement
-
-Voir [CLAUDE.md](CLAUDE.md) pour :
-- Conventions de code (immutabilité, taille des fichiers, cleanup React)
-- Zones fragiles connues (`server.py`, simulation, sauvegardes atomiques)
-- Règles d'édition prudente sur les gros fichiers
-- Style de réponse et workflow attendu
 
 ### Commandes utiles
 
