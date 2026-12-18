@@ -127,7 +127,7 @@ const Dashboard = ({ userTeam, schedule, standings, splitStatus, phase, patchLab
             <span className="chip chip-accent">{userTeam.league || "LEC"}</span>
             <h1>{userTeam.name}</h1>
             <div className="dashboard-context">
-              <span>{phase === "preseason" ? "Mercato ouvert" : (splitStatus?.split_label || "Saison régulière")}</span>
+              <span>{phase === "preseason" ? "Mercato ouvert" : (splitStatus?.current_split?.label || "Saison régulière")}</span>
               {patchLabel && <span>Patch {patchLabel}</span>}
             </div>
           </div>

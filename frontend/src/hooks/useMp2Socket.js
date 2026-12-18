@@ -149,5 +149,15 @@ export function useMp2Socket(sid, token, onEvent) {
     try { ws.send(JSON.stringify(msg)); return true; } catch { return false; }
   }, []);
 
-  return { connected, send, peers };
+  const retry = useCallback(() => {
+    if (reconnectRef.current) clearTimeout(reconnectRef.current);
+    reconnectRef.current = null;
+    attemptsRef.current = 0;
+    const previous = wsRef.current;
+    wsRef.current = null;
+    previous?.close();
+    connect();
+  }, [connect]);
+
+  return { connected, send, peers, retry };
 }

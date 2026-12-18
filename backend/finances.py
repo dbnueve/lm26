@@ -1,6 +1,7 @@
 """Finance system: salaires hebdo, prize money et transferts, ledger."""
 import uuid
 from app_state import GAME_STATE
+from season_rules import weeks
 from transfer_market import requested_salary
 
 # ── Prize money par classement (fin de split) ─────────────────────────────────
@@ -73,12 +74,13 @@ def _weekly_wage_expense(team: dict) -> int:
 
 
 def _wage_installment(annual_salary: int, *, upcoming=False) -> int:
-    # Two splits of nine paid match weeks. Integer differences settle the full annual amount.
+    # Allocate each split's share over its actual number of weeks.
     split = GAME_STATE.get("current_split") or 1
+    count = weeks(GAME_STATE)
     week = GAME_STATE.get("current_week") or 1
-    paid_week = min(9, max(1, week if upcoming else week - 1))
-    installment = (split - 1) * 9 + paid_week
-    return annual_salary * installment // 18 - annual_salary * (installment - 1) // 18
+    due = min(count, max(1, week if upcoming else week - 1))
+    share = annual_salary * split // 2 - annual_salary * (split - 1) // 2
+    return share * due // count - share * (due - 1) // count
 
 
 def process_weekly_finances(team_id: str | None = None):

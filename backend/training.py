@@ -40,6 +40,17 @@ DEV_XP_THRESHOLD = 10
 MAX_TRAINING_GAIN_PER_SPLIT = 2.0
 
 
+def apply_training_rating(player, base):
+    """Keep fractional progress across splits and reloads without adding it twice."""
+    earned = player.get("training_progress", 0)
+    cap = min(100, max(base, player.get("potential") or 100))
+    rating = min(cap, base + int(earned))
+    player.update(rating=rating, training_bonus=rating - base)
+    if player.get("attribute_profile"):
+        player["attribute_profile"] = {**player["attribute_profile"], "rating": rating,
+                                       "training_bonus": rating - base}
+
+
 def _apply_training_effects(player: dict, cfg: dict) -> dict:
     """Apply fatigue, moral, form_bonus and dev_xp from a training config. Returns stat_gains."""
     player["fatigue"] = max(0, min(100, player.get("fatigue", 30) + cfg["fatigue"]))
@@ -56,12 +67,15 @@ def _apply_training_effects(player: dict, cfg: dict) -> dict:
             total_gain = player.get(gain_key, 0.0)
             if total_gain < MAX_TRAINING_GAIN_PER_SPLIT:
                 actual = min(0.3, MAX_TRAINING_GAIN_PER_SPLIT - total_gain)
-                pot_cap = int(player.get("potential", 90) * 0.95)
-                rating = player.get("rating", 75)
-                if rating < pot_cap:
-                    player["rating"] = min(pot_cap, rating + 1)
+                base = player.get("rating", 75) - player.get("training_bonus", 0)
+                earned = player.get("training_progress", 0)
+                remaining = min(100, player.get("potential") or 100) - base - earned
+                actual = round(min(actual, remaining), 2)
+                if actual > 0:
+                    player["training_progress"] = round(earned + actual, 2)
                     player[gain_key] = round(total_gain + actual, 2)
-                    stat_gains[stat] = round(actual, 2)
+                    stat_gains[stat] = actual
+                    apply_training_rating(player, base)
     return stat_gains
 
 

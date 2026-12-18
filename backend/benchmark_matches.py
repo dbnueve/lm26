@@ -122,6 +122,7 @@ def pro_metrics(entry, oracle, values, roles, completed, known, unclassified):
             inventory = (player.get("inventory") or {}).get("items")
             if role and inventory:
                 names = [item["name"].casefold() for item in inventory]
+                add(values, "inventory_entries", len(names))
                 unclassified.update(name for name in names if name not in known)
                 roles[role].append(sum(name in completed for name in names))
 
@@ -282,7 +283,11 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
             quartiles = quantiles(source["kill_gap"], n=4, method="inclusive")
             yield f"- Écart de kills final, quartiles {label} · {' / '.join(str(v) for v in quartiles)}."
     yield ""
+    entries = sum(pro["inventory_entries"])
+    covered = entries - sum(unclassified.values())
     yield "## Objets terminés par joueur"
+    if entries:
+        yield f"Couverture du catalogue {item_patch} · {covered}/{entries} entrées GRID reconnues ({covered/entries:.1%})."
     yield ""
     yield (f"Objets reconnus dans le catalogue commun {item_patch}, avec recette et coût total d’au moins 1 800 or, "
            f"hors bottes. {sum(unclassified.values())} entrées GRID hors catalogue sont exclues de ce décompte.")

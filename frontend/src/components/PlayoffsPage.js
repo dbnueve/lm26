@@ -5,8 +5,9 @@ import { API_CLIENT } from "../shared";
 import TeamLogo from "./TeamLogo";
 
 // Playoffs Page — LEC Stage 2: 6-team double elimination, all Bo5
-const PlayoffsPage = ({ userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onSimulateSeason, league = "LEC" }) => {
-  const [playoffsData, setPlayoffsData] = useState(null);
+const PlayoffsPage = ({ sharedBracket, userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onSimulateSeason, league = "LEC" }) => {
+  const [localBracket, setPlayoffsData] = useState(null);
+  const playoffsData = sharedBracket || localBracket;
   const [loading, setLoading] = useState(true);
   const [simSeason, setSimSeason] = useState(false);
   const splitEndTimeoutRef = useRef(null);
@@ -31,7 +32,10 @@ const PlayoffsPage = ({ userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onS
     }
   }, []);
 
-  useEffect(() => { fetchPlayoffs(); }, [fetchPlayoffs]);
+  useEffect(() => {
+    if (sharedBracket) setLoading(false);
+    else fetchPlayoffs();
+  }, [fetchPlayoffs, sharedBracket]);
 
   const simulateAIMatch = async (matchId) => {
     try {

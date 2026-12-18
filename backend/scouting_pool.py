@@ -46,7 +46,8 @@ def public_nationality(player: dict) -> dict:
 
 
 def signed_nationality(player: dict) -> dict:
-    return {"scouting_identity_country": identity(player)[1], **public_nationality(player)}
+    return {"scouting_identity_country": identity(player)[1], **public_nationality(player),
+            "age_estimated": evidence(player)["source"] == "catalogue" and player.get("age") is not None}
 
 
 def available_prospects(pool, roster, followed=()) -> list:

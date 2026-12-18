@@ -4,6 +4,7 @@ from typing import List, Optional, Dict, Literal
 
 class NewGameRequest(BaseModel):
     league: str = "LEC"
+    overwrite: bool = False
 
 
 class SignERLPlayerRequest(BaseModel):
@@ -84,7 +85,7 @@ class WeeklyTrainingSession(BaseModel):
 class WeeklyTrainingRequest(BaseModel):
     season: int
     split: int
-    week: int = Field(ge=1, le=9)
+    week: int = Field(ge=1)
     repeat: bool = False
     sessions: List[WeeklyTrainingSession] = Field(min_length=3, max_length=3)
 

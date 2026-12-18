@@ -54,7 +54,7 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
         onClick={e => e.stopPropagation()}
       >
         <ProfileHero title={player.name} image={splashUrl} onClose={onClose}
-          subtitle={[toFlag(player.nationality), player.position, teamLabel, leagueLabel, player.age != null && `${player.age} ans`].filter(Boolean).join(" · ")}
+          subtitle={[toFlag(player.nationality), player.position, teamLabel, leagueLabel, player.age != null && `${player.age} ans${player.age_estimated || player.scouting_evidence?.source === "catalogue" ? " (estimation)" : ""}`].filter(Boolean).join(" · ")}
           avatar={<span className="detail-profile-avatar">{player.name.slice(0, 2).toUpperCase()}
             {imgUrl && <img loading="lazy" src={imgUrl} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
           </span>} />

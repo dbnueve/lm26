@@ -42,7 +42,6 @@ logger = logging.getLogger(__name__)
 # ── Storage ───────────────────────────────────────────────────────────────────
 _BASE_DIR = Path(__file__).resolve().parent
 SESSIONS_DIR = _BASE_DIR / "mp_sessions"
-SESSIONS_DIR.mkdir(exist_ok=True)
 
 # ── In-memory registry ────────────────────────────────────────────────────────
 @dataclass
@@ -77,6 +76,7 @@ class Session:
     updated_at: float = field(default_factory=time.time)
     _dirty: bool = False                    # needs save
     # Runtime-only (excluded from JSON)
+    save_failed: bool = False
     subscribers: set[Any] = field(default_factory=set)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -249,6 +249,7 @@ def mark_ready(session: Session, action: str, token: str) -> bool:
         return False
     ready_set = session.ready.setdefault(action, set())
     ready_set.add(token)
+    session._dirty = True
     return required <= ready_set
 
 
@@ -257,13 +258,16 @@ def unmark_ready(session: Session, action: str, token: str) -> None:
     ready_set = session.ready.get(action)
     if ready_set:
         ready_set.discard(token)
+        session._dirty = True
         if not ready_set:
             session.ready.pop(action, None)
+    session._dirty = True
 
 
 def clear_ready(session: Session, action: str) -> None:
     """Clear all ready votes for `action`. Call after the action has fired."""
     session.ready.pop(action, None)
+    session._dirty = True
 
 
 def ready_snapshot(session: Session) -> dict[str, list[str]]:
@@ -336,25 +340,30 @@ def _json_to_session(raw: dict) -> Session:
     )
 
 
-def save_session(sid: str) -> None:
+def save_session(sid: str) -> bool:
     s = _SESSIONS.get(sid)
     if s is None:
-        return
+        return False
     path = SESSIONS_DIR / f"{sid}.json"
     tmp = path.with_suffix(".tmp")
     try:
+        SESSIONS_DIR.mkdir(exist_ok=True)
         tmp.write_text(json.dumps(_session_to_json(s), ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
         s._dirty = False
+        s.save_failed = False
+        return True
     except Exception:
+        s.save_failed = True
+        s._dirty = True
         logger.exception("Failed to save session %s", sid[:8])
+        return False
 
 
 def save_all_dirty() -> int:
     n = 0
     for sid, s in list(_SESSIONS.items()):
-        if s._dirty:
-            save_session(sid)
+        if s._dirty and save_session(sid):
             n += 1
     return n
 
@@ -407,7 +416,11 @@ async def _autosave_loop() -> None:
     while True:
         try:
             await asyncio.sleep(_AUTOSAVE_INTERVAL_S)
+            failures = {s.sid for s in _SESSIONS.values() if s.save_failed}
             n = save_all_dirty()
+            for session in list(_SESSIONS.values()):
+                if session.save_failed != (session.sid in failures):
+                    await broadcast(session.sid, "storage_status", {"failed": session.save_failed})
             if n:
                 logger.debug("Autosaved %d MP session(s)", n)
         except asyncio.CancelledError:

@@ -14,7 +14,8 @@ export default function PlayerAttributes({ player }) {
   return <section>
     <h3>Caractéristiques sur 100</h3>
     {profile ? <>
-      <p>{profile.games} parties · {profile.source}</p>
+      <p>{profile.games} parties · {profile.source}{profile.as_of ? " · Référence 2026" : " · Saison simulée"}</p>
+      {player.training_progress > 0 && <p>Entraînement · {player.training_progress.toFixed(1)} points cumulés · +{player.training_bonus || 0} sur la note globale</p>}
       {(profile.rating_reference != null || profile.opponent_games > 0) && <div className="profile-rating-breakdown">
         {profile.rating_reference != null && <span>Référence de carrière <strong>{profile.rating_reference}</strong></span>}
         {profile.performance_adjustment != null && <span>Performances <strong>{profile.performance_adjustment > 0 ? "+" : ""}{profile.performance_adjustment}</strong></span>}

@@ -54,4 +54,8 @@ active_slot.txt
 
 mp_sessions/
 
-tests/
+game_save_*.bak
+game_save_*.tmp
+active_slot.tmp
+multiplayer_sessions/
+*.db

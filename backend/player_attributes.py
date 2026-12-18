@@ -20,7 +20,7 @@ ATTRIBUTES = {
     "combat": {"participation": .45, "damage": .55},
     "farm": {"cs": 1},
     "lane": {"gold15": .5, "xp15": .3, "cs15": .2},
-    "vision": {"wards": .65, "clears": .35},
+    "vision": {"wards": .65, "clears": .35, "vision_score": 1},
     "aggression": {"first": .55, "kills": .45},
     "survival": {"deaths": 1},
     "consistency": {},
@@ -248,36 +248,38 @@ def rating_snapshot(as_of):
 
 
 def simulated_profiles(state):
-    from match_preparation import club_id, international_series
-    from matchup_stats import _simulated_lanes, completed_simulated_games
+    from matchup_stats import _simulated_lanes
 
+    # Group by split as well as match ID, since playoff IDs repeat.
+    games = defaultdict(list)
+    for entry in state.get("history") or ():
+        if entry.get("season") == state.get("season") and entry.get("split_number") != state.get("current_split"):
+            for lane in entry.get("analysis_lanes") or ():
+                if lane.get("duration"):
+                    games[entry.get("split_number"), lane["id"]].append(lane)
     domestic = sorted(state.get("schedule") or (), key=lambda m: (m.get("week", 0), m.get("day") or 0))
-    sequence = list(completed_simulated_games({**state, "schedule": domestic}))
-    for mid, match in international_series(state):
-        if club_id(match.get("team1")) and club_id(match.get("team2")):
-            teams = club_id(match["team1"]), club_id(match["team2"])
-            sequence.extend((f"{mid}:{n}", teams, game, game.get("winner"))
-                            for n, game in enumerate(match.get("games") or [], 1) if game.get("winner") in teams)
-    games = {gid: game for gid, _, game, _ in sequence}
-    strengths = opponent_strength((index, gid, state.get("league"), *teams, int(winner == teams[0]))
-                                  for index, (gid, teams, _, winner) in enumerate(sequence))
+    for lane in _simulated_lanes({**state, "schedule": domestic}):
+        games[state.get("current_split"), lane["id"]].append(lane)
+    strengths = opponent_strength(
+        (i, gid, lanes[0]["league"], lanes[0]["blue"]["team"], lanes[0]["red"]["team"],
+         int(lanes[0]["blue"]["won"])) for i, (gid, lanes) in enumerate(games.items()))
     rows = []
-    for lane in _simulated_lanes(state):
-        game = games.get(lane["id"], {})
-        for i, side in enumerate(("blue", "red"), 1):
+    for gid, lanes in games.items():
+        for lane, side in ((lane, side) for lane in lanes for side in ("blue", "red")):
             line = lane[side]
             if not line["player"]:
                 continue
-            roster = game.get(f"team{i}_stats") or []
-            kills = sum(stat.get("kills") or 0 for stat in roster)
-            duration = number(game.get("duration"))
+            kills = sum(row[side]["kills"] or 0 for row in lanes)
+            duration = number(lane["duration"])
             values = {
                 "participation": ratio((line["kills"] or 0) + (line["assists"] or 0), kills),
+                "vision_score": ratio(line.get("vision_score"), duration),
+                "damage": ratio(line.get("damage"), duration),
                 "gold": ratio(line["gold"], duration), "cs": ratio(line["cs"], duration),
                 "gold15": line["gold15"], "xp15": line["xp15"], "cs15": line["cs15"],
                 "kills": ratio(line["kills"], duration),
                 "deaths": -line["deaths"] / duration if line["deaths"] is not None and duration else None,
-                "_opponent_elo": strengths.get(lane["id"], {}).get(side),
+                "_opponent_elo": strengths.get(gid, {}).get(side),
             }
             anchor = (line["player"].casefold(), (line["team"] or "").casefold(), lane["role"])
             rows.append((lane["league"], lane["patch"], line["champion"], anchor,

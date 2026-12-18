@@ -89,7 +89,7 @@ def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
 
     # ── LATE GAME ────────────────────────────────────────────────────────────
     egpm_late_mod = min(gold_mid / 3000.0, 3.0)
-    momentum_late = 3 if mid_win == 1 else -3
+    momentum_late = 2 if mid_win == 1 else -2
     if mid_win == 1:
         late_p1 = mid_p1 + momentum_late + egpm_late_mod * 0.4 + random.gauss(0, 2)
         late_p2 = mid_p2 - momentum_late - egpm_late_mod * 0.2 + random.gauss(0, 2)
@@ -108,7 +108,8 @@ def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
     game_duration = random.randint(24, 34) if same_phase_winner else random.randint(30, 44)
 
     baron_team = final_win if random.random() < 0.70 else (3 - final_win)
-    elder_team = final_win if game_duration > 35 and random.random() < 0.65 else None
+    # Eligibility still requires an actual soul and six minutes for the spawn.
+    elder_team = final_win if game_duration >= 30 and random.random() < 0.80 else None
     loser = 3 - final_win
     # 2026 GRID / Oracle calibration series: lane towers exclude the two Nexus
     # towers that the winning siege handles separately.
@@ -617,6 +618,10 @@ def apply_final_economy(result: dict, team1_stats: list, team2_stats: list) -> N
     siege_events = [event for event in events if is_siege_event(event)]
     result["events"][:] = sorted(other_events + siege_events, key=event_second)
     for stats, economy in zip((*team1_stats, *team2_stats), (*team1, *team2)):
+        for point in economy.get("gold_timeline") or ():
+            if point.get("minute") == 15:
+                stats["at_15"] = {k: point[k] for k in ("gold_earned", "cs", "xp") if k in point}
+                break
         stats.update({key: economy[key] for key in ("gold", "gold_earned", "gold_available")})
 
 
@@ -628,19 +633,13 @@ def _player_performance_score(player_stats: dict, won: bool, game_duration: floa
     pos = player_stats.get("position", "")
 
     kda = (kills + assists * 0.7) / max(1, deaths)
-    kda_score = min(kda / 5.0, 1.0) * 40
-
-    cs_per_min = cs / max(1, game_duration)
-    if pos == "SUPPORT":
-        cs_score = min(cs_per_min / 1.5, 1.0) * 10
-    else:
-        cs_score = min(cs_per_min / 9.0, 1.0) * 30
-
-    win_bonus = 20 if won else 0
-    vision = player_stats.get("vision_score", 30)
-    vision_score = min(vision / 100.0, 1.0) * 10
-
-    return round(kda_score + cs_score + win_bonus + vision_score, 1)
+    minutes = max(1, game_duration)
+    support = pos == "SUPPORT"
+    farm_target = 1.5 if support else 9 if pos == "JUNGLE" else 10.5
+    farm = min(1, cs / minutes / farm_target)
+    vision = min(1, player_stats.get("vision_score", 0) / minutes / (4 if support else 2))
+    utility = farm + 3 * vision if support else 3 * farm + vision
+    return round(min(4, kda * .8) + utility + 2 * bool(won), 1)
 
 
 def preferred_lineup(roster, players):
@@ -684,6 +683,8 @@ def generate_player_stats(
         player_by_position[pos] = {
             "name": player.get("name", f"Player ({pos})"),
             "pool": player.get("champion_pool", []),
+            "attributes": (player.get("attribute_profile") or {}).get("attributes", {}),
+            "rating": player.get("rating", 75),
         }
 
     picks_by_position: dict[str, str] = {}
@@ -699,6 +700,16 @@ def generate_player_stats(
     kill_w = {"TOP": 0.18, "JUNGLE": 0.18, "MID": 0.24, "ADC": 0.28, "SUPPORT": 0.12}
     death_w = {"TOP": 0.22, "JUNGLE": 0.20, "MID": 0.15, "ADC": 0.15, "SUPPORT": 0.28}
     assist_w = {"TOP": 0.16, "JUNGLE": 0.22, "MID": 0.18, "ADC": 0.12, "SUPPORT": 0.32}
+
+    def factor(pos, skill):
+        player = player_by_position.get(pos, {})
+        value = player.get("attributes", {}).get(skill, {}).get("value", player.get("rating", 75))
+        return 1 + max(-.15, min(.15, (value - 75) / 150))
+
+    for pos in positions:
+        kill_w[pos] *= factor(pos, "combat") * factor(pos, "aggression")
+        death_w[pos] /= factor(pos, "survival")
+        assist_w[pos] *= factor(pos, "vision") * factor(pos, "combat")
 
     def distribute(total, weights, limits=None):
         result = {p: 0 for p in positions}
@@ -752,10 +763,12 @@ def generate_player_stats(
             "kills": kills,
             "deaths": deaths,
             "assists": assists,
-            "cs": cs,
+            "cs": round(cs * (factor(pos, "farm") + factor(pos, "lane")) / 2),
             "damage": random.randint(10000, 35000) if pos != "SUPPORT" else random.randint(3000, 10000),
             "vision_score": random.randint(60, 120) if pos == "SUPPORT" else random.randint(30, 60),
         }
+        stat["damage"] = round(stat["damage"] * factor(pos, "combat"))
+        stat["vision_score"] = round(stat["vision_score"] * factor(pos, "vision"))
         stat["perf_score"] = _player_performance_score(stat, won, game_duration)
         stats.append(stat)
 

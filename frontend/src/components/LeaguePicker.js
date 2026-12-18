@@ -34,7 +34,7 @@ const LeaguePicker = ({ onSelect, onCancel }) => {
             const meta = LEAGUE_META[lg.id] || { color: "var(--amber)", region: lg.region, flag: "🌐" };
             const isSelected = selected === lg.id;
             return (
-              <motion.div
+              <motion.button type="button" aria-pressed={isSelected}
                 key={lg.id}
                 whileHover={{ scale: 1.03 }}
                 onClick={() => setSelected(lg.id)}
@@ -49,7 +49,7 @@ const LeaguePicker = ({ onSelect, onCancel }) => {
                 <div style={{ fontWeight: 700, color: meta.color, fontSize: 18 }}>{lg.id}</div>
                 <div style={{ color: "var(--text-1)", fontSize: 13, fontWeight: 500 }}>{lg.full_name}</div>
                 <div style={{ color: "var(--text-2)", fontSize: 12, marginTop: 4 }}>{meta.region} · {lg.team_count} équipes</div>
-              </motion.div>
+              </motion.button>
             );
           })}
         </div>

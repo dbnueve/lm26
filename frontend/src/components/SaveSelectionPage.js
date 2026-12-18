@@ -265,26 +265,45 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
   const [busy, setBusy] = useState(false);
   const [pendingSlot, setPendingSlot] = useState(null); // slot awaiting league selection
 
+  const [error, setError] = useState("");
   useEffect(() => {
-    axios.get(API + "/saves").then(r => { setSaves(r.data); setLoading(false); }).catch(() => setLoading(false));
+    const controller = new AbortController();
+    axios.get(API + "/saves", { signal: controller.signal }).then(r => setSaves(r.data))
+      .catch(() => { if (!controller.signal.aborted) setError("Impossible de lire les sauvegardes."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, []);
 
-  const handleLoad = async (slot) => {
+  const run = async action => {
     setBusy(true);
-    try { await onLoad(slot); } finally { setBusy(false); }
+    setError("");
+    try { await action(); }
+    catch (e) { setError(e.response?.data?.detail || "Opération impossible. Vérifie le serveur."); }
+    finally { setBusy(false); }
   };
-  const handleNew = (slot) => {
-    setPendingSlot(slot);  // open league picker
-  };
-  const handleLeagueConfirm = async (league) => {
+  const handleLoad = slot => run(() => onLoad(slot));
+  const handleNew = slot => setPendingSlot(slot);
+  const handleLeagueConfirm = league => {
     const slot = pendingSlot;
-    setBusy(true);
+    const overwrite = saves.some(s => s.slot === slot && s.exists);
+    if (overwrite
+        && !window.confirm(`Remplacer la carrière de l’emplacement ${slot} ?`)) return;
     setPendingSlot(null);
-    try { await onNew(slot, league); } finally { setBusy(false); }
+    return run(() => onNew(slot, league, overwrite));
   };
-  const handleDelete = async (slot) => {
-    await axios.delete(API + `/saves/${slot}`);
-    setSaves(prev => prev.map(s => s.slot === slot ? { slot, exists: false } : s));
+  const handleDelete = slot => {
+    if (!window.confirm(`Supprimer définitivement la sauvegarde ${slot} et sa copie de secours ?`)) return;
+    return run(async () => {
+      await axios.delete(API + `/saves/${slot}`);
+      setSaves(prev => prev.map(s => s.slot === slot ? { slot, exists: false } : s));
+    });
+  };
+  const restore = slot => {
+    if (!window.confirm("Remplacer la version actuelle par la copie précédente ?")) return;
+    return run(async () => {
+      await axios.post(API + `/saves/${slot}/restore`);
+      await onLoad(slot);
+    });
   };
 
   const phaseLabel = (p) => p === "playoffs" ? "Playoffs" : p === "offseason" ? "Hors-saison" : "Saison régulière";
@@ -302,6 +321,7 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
         <p>Choisissez une sauvegarde ou commencez une nouvelle carrière.</p>
       </motion.header>
 
+      {error && <p role="alert" style={{ color: "var(--danger)" }}>{error}</p>}
       {loading ? (
         <div style={{ textAlign: "center", color: "var(--text-2)", marginTop: 40 }}>Chargement...</div>
       ) : (
@@ -314,7 +334,7 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
             >
               <div>
                 <h2 className="career-slot-title">Sauvegarde {s.slot}</h2>
-                {s.exists ? (
+                {s.damaged ? <p role="alert">Fichier endommagé</p> : s.exists ? (
                   <>
                     <div style={{ marginBottom: 8 }}>
                       <TeamLogo teamId={s.user_team} abbr={s.team_abbr} size={56} />
@@ -345,10 +365,11 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 20 }}>
                 {s.exists ? (
                   <>
-                    <button className="btn-primary" onClick={() => handleLoad(s.slot)} disabled={busy} style={{ padding: "10px 0" }}>
+                    {s.backup && <button className="btn-secondary" disabled={busy} onClick={() => restore(s.slot)}>Restaurer la copie précédente</button>}
+                    <button className="btn-primary" onClick={() => handleLoad(s.slot)} disabled={busy || s.damaged} style={{ padding: "10px 0" }}>
                       Charger
                     </button>
-                    <button className="btn-secondary" onClick={() => handleNew(s.slot)} disabled={busy} style={{ padding: "8px 0", fontSize: 13 }}>
+                    <button className="btn-secondary" onClick={() => handleNew(s.slot)} disabled={busy || s.damaged} style={{ padding: "8px 0", fontSize: 13 }}>
                       Nouvelle partie
                     </button>
                     <button
@@ -359,7 +380,7 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
                     </button>
                   </>
                 ) : (
-                  <button className="btn-primary" onClick={() => handleNew(s.slot)} disabled={busy} style={{ padding: "10px 0" }}>
+                  <button className="btn-primary" onClick={() => handleNew(s.slot)} disabled={busy || s.damaged} style={{ padding: "10px 0" }}>
                     Nouvelle partie
                   </button>
                 )}

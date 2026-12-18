@@ -30,6 +30,23 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
   const [majorLeague, setMajorLeague] = useState("ALL");
   const [subLeagueFilter, setSubLeagueFilter] = useState("ALL");
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [detailId, setDetailId] = useState(null);
+
+  useEffect(() => {
+    if (!detailId) return;
+    let active = true;
+    setSignError("");
+    setReportFeedback("");
+    API_CLIENT.get("/scouting/all", { params: { player_id: detailId } })
+      .then(({ data }) => {
+        if (!active) return;
+        if (data.length) setSelectedPlayer(data[0]);
+        else setWatchError("Ce joueur n’est plus disponible.");
+      })
+      .catch(() => { if (active) setWatchError("Impossible de charger cette fiche."); })
+      .finally(() => { if (active) setDetailId(null); });
+    return () => { active = false; };
+  }, [detailId]);
   const [loading, setLoading] = useState(true);
   const [sortBy, setSortBy] = useState("rating");
   const [sortDir, setSortDir] = useState("desc");
@@ -61,7 +78,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
 
   useEffect(() => {
     if (!focusedProspect || !allPlayers.length) return;
-    setSelectedPlayer(allPlayers.find(player => player.id === focusedProspect) || null);
+    if (allPlayers.some(player => player.id === focusedProspect)) setDetailId(focusedProspect);
   }, [focusedProspect, allPlayers]);
 
   useEffect(() => {
@@ -91,7 +108,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
 
   const loadPlayers = async () => {
     try {
-      const response = await API_CLIENT.get("/scouting/all");
+      const response = await API_CLIENT.get("/scouting/all", { params: { summary: true } });
       setAllPlayers(response.data);
     } catch (e) {
       console.error("Error loading scouting players:", e);
@@ -367,7 +384,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 borderLeft: isIntl ? `2px solid ${leagueColor}` : "2px solid transparent"
               }}
               whileHover={{ background: "var(--surface-2)" }}
-              onClick={() => { setSignError(""); setReportFeedback(""); setSelectedPlayer(player); }}
+              onClick={() => setDetailId(player.id)}
             >
               <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button type="button" className="btn-secondary" disabled={watchPending}
@@ -382,7 +399,8 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                   }
                 </span>
                 <span>
-                  <span style={{ fontWeight: 600 }}>{player.name}</span>
+                  <button type="button" style={{ background: "none", color: "inherit", padding: 0, border: 0, fontWeight: 600 }}
+                    aria-label={`Fiche de ${player.name}`}>{player.name}{detailId === player.id ? "…" : ""}</button>
                   {player.replacement && <small style={{ display: "block" }}>
                     {player.replacement.games} p. · {Object.entries(player.replacement.differences)
                       .filter(([, gap]) => gap !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
@@ -393,7 +411,9 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 </span>
               </span>
               <span className={"pos-badge pos-" + player.position} style={{ fontSize: 10 }}>{player.position}</span>
-              <span className="font-stats">{player.age}</span>
+              <span className="font-stats" title={player.scouting_evidence?.source === "catalogue" ? "Âge estimé dans le jeu" : undefined}>
+                {player.age == null ? "—" : (player.scouting_evidence?.source === "catalogue" ? "≈ " : "") + player.age}
+              </span>
               <span className="font-stats" style={{ fontWeight: 700, color: "var(--accent)" }}
                 title={player.attribute_profile?.opponent_games ? `Note brute ${player.attribute_profile.rating_raw} · correction adversaires ${player.attribute_profile.opponent_adjustment}` : undefined}>
                 {player.rating}
@@ -443,6 +463,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                     {sp.attribute_profile && <p>Note calculée sur {sp.attribute_profile.games} parties · {sp.attribute_profile.source}</p>}
                   </section>
                   <p>{SOURCE_LABELS[evidence.source]}
+                    {evidence.source === "catalogue" && sp.age != null && " · Âge estimé dans le jeu"}
                     {evidence.season && ` · ${evidence.league} ${evidence.season}`}
                     {evidence.games != null && ` · ${evidence.games} matchs dans l’échantillon`}
                   </p>
@@ -454,6 +475,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                   <div>
                     <p>Indemnité {formatMoney(displayCost)} · Salaire {formatMoney(sp.asking_salary)}/an</p>
                     <p>Coût sur 2 ans {formatMoney(sp.contract_total)} · Trésorerie requise {formatMoney(sp.budget_required)}</p>
+                    <p>La trésorerie requise inclut l’indemnité, les offres en cours et la moitié des salaires annuels, recrue comprise. Seule l’indemnité est débitée à la signature.</p>
                   </div>
                   <button type="button" className="btn-secondary" disabled={reportPending}
                     onClick={() => requestReport(sp)}>Recevoir un rapport</button>

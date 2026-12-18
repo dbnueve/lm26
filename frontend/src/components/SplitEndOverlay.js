@@ -449,15 +449,18 @@ const SplitEndOverlay = ({ splitStatus, userTeam, onNextSplit, onChangeTeam }) =
           >
             {loading ? "Chargement..." : `▶ Jouer ${nextLabel || "le prochain split"}`}
           </motion.button>
-          <motion.button
-            onClick={onChangeTeam}
+          {onChangeTeam && <motion.button
+            onClick={async () => {
+              setLoading(true);
+              try { await onChangeTeam(); } finally { setLoading(false); }
+            }}
             disabled={loading}
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
             className="btn-secondary"
             style={{ padding: "14px 24px", fontSize: 16 }}
           >
             🔄 Changer d'équipe
-          </motion.button>
+          </motion.button>}
         </div>
       </motion.div>
     </motion.div>

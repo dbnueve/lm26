@@ -61,6 +61,7 @@ def professional_lanes():
 def _simulated_player(stat, team_name, won):
     return {
         "champion": stat["champion"], "player": stat.get("player_name"), "player_id": stat.get("player_id"),
+        "damage": stat.get("damage"), "vision_score": stat.get("vision_score"),
         "team": team_name, "kills": stat.get("kills"), "deaths": stat.get("deaths"),
         "assists": stat.get("assists"), "gold15": None, "cs15": None, "xp15": None,
         "gold": stat.get("gold_earned", stat.get("gold")), "cs": stat.get("cs"), "won": won,
@@ -99,15 +100,16 @@ def _simulated_lanes(state):
                    for i in (1, 2)]
         for role in lineups[0].keys() & lineups[1].keys():
             lane = {"id": game_id, "role": role, "patch": game.get("patch"), "league": state.get("league"),
-                    "date": None, "url": None}
+                    "duration": game.get("duration"), "date": None, "url": None}
             for side, team, lineup in zip(("blue", "red"), teams, lineups):
                 club = state.get("teams", {}).get(team, {}).get("name", team)
                 lane[side] = _simulated_player(lineup[role], club, winner == team)
             for side, opposing in (("blue", "red"), ("red", "blue")):
-                current = lineups[0 if side == "blue" else 1][role].get("gold_timeline") or []
-                other = lineups[1 if side == "blue" else 0][role].get("gold_timeline") or []
-                own_at = next((point for point in current if point.get("minute") == 15), {})
-                rival_at = next((point for point in other if point.get("minute") == 15), {})
+                def snapshot(player):
+                    return player.get("at_15") or next(
+                        (p for p in player.get("gold_timeline") or [] if p.get("minute") == 15), {})
+                own_at = snapshot(lineups[0 if side == "blue" else 1][role])
+                rival_at = snapshot(lineups[1 if side == "blue" else 0][role])
                 for stat, field in (("gold15", "gold_earned"), ("cs15", "cs"), ("xp15", "xp")):
                     first, second = own_at.get(field), rival_at.get(field)
                     if first is not None and second is not None:

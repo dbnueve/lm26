@@ -134,6 +134,11 @@ const TeamPicker = ({ teams, onSelectTeam, league = "LEC" }) => {
           return (
             <motion.div
               key={team.id}
+              role="button" tabIndex={isLocked ? -1 : 0} aria-disabled={isLocked}
+              aria-pressed={selectedTeam?.id === team.id}
+              onKeyDown={e => {
+                if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); }
+              }}
               className={
                 "team-card " +
                 (selectedTeam?.id === team.id ? "selected " : "") +

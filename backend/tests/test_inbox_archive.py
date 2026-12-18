@@ -19,7 +19,8 @@ def test_archived_message_can_be_restored_and_stops_counting_as_unread(fresh_gam
 def test_scouting_report_reuses_price_and_is_not_duplicated(fresh_game):
     prospect = fresh_game.get("/api/scouting/all").json()[0]
     assert prospect["contract_total"] == prospect["asking_price"] + 2 * prospect["asking_salary"]
-    assert prospect["budget_required"] == prospect["asking_price"] + (prospect["asking_salary"] + 3) // 4
+    payroll = fresh_game.get("/api/finances").json()["total_annual_wages"]
+    assert prospect["budget_required"] == prospect["asking_price"] + (payroll + prospect["asking_salary"] + 1) // 2
     path = f"/api/scouting/reports/{prospect['id']}"
     first = fresh_game.post(path).json()
     assert first["created"]

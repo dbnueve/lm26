@@ -49,8 +49,7 @@ Manager d'esport League of Legends : draftez, simulez et gérez votre équipe à
 ## Prérequis
 
 - Python 3.10+
-- Node.js 18+
-- npm
+- Node.js 24 et npm 11 pour reproduire le build de référence
 
 ---
 
@@ -115,7 +114,7 @@ Ouvrez [LM26 sur le port 3010](http://127.0.0.1:3010/). `Get-NetTCPConnection -L
 ```
 lm26/
 ├── backend/
-│   ├── server.py              # API FastAPI (54 endpoints)
+│   ├── server.py              # API FastAPI et coordination des parties
 │   ├── elo_system.py          # Calcul ELO custom
 │   ├── league_meta_data.py    # Meta champions par ligue
 │   ├── sessions.py           # Registre, WebSocket et persistance MP2
@@ -146,7 +145,9 @@ lm26/
 ## Sauvegardes
 
 ### Solo
-Les parties sont stockées dans `backend/game_save_{1,2,3}.json`. Le slot actif est suivi via `backend/active_slot.txt`. Les écritures utilisent un pattern atomique `tmp + rename` pour éviter la corruption.
+Les parties sont stockées dans `backend/game_save_{1,2,3}.json`. Le slot actif est suivi via `backend/active_slot.txt`. Chaque écriture passe par un fichier temporaire. La version précédente validée est conservée dans `game_save_N.bak`. Le sélecteur permet de la restaurer. Une suppression confirmée efface les deux versions. Les fichiers antérieurs sans numéro de format restent chargeables. Une version inconnue est refusée.
+
+Le serveur renvoie une erreur 507 en cas d’échec d’écriture. Choisissez un autre emplacement ou restaurez la copie précédente si le jeu signale une sauvegarde endommagée. L’API de création demande `overwrite: true` pour remplacer une carrière dont le club a été choisi.
 
 ### Multijoueur
 Les parties multijoueur sont conservées dans `backend/mp_sessions/` (un fichier JSON par session) et persistent entre redémarrages du backend. Elles apparaissent à côté des saves solo dans la page de sélection.
@@ -173,7 +174,15 @@ Le projet utilise les datasets publics d'Oracle's Elixir :
 
 Les nouveaux effectifs utilisent les cinq joueurs du dernier match 2026 documenté pour chaque équipe du jeu, championnat ou Worlds. Oh My God et Ultra Prime conservent leur dernier cinq de Split 2, ce qui explique les joueurs présents à la fois dans un effectif historique et dans leur équipe de fin de saison. Les profils de Leaguepedia servent à vérifier les nationalités. Pour une double nationalité, le jeu conserve le code existant s’il figure parmi les nationalités documentées. [CSV 2026](https://drive.google.com/file/d/1hnpbrUpBMS1TZI7IovfpKeZfWJH1Aptm/view) · [Champs des profils Leaguepedia](https://lol.fandom.com/wiki/Module:CargoDeclare/Players) · [LPL Split 3](https://liquipedia.net/leagueoflegends/LPL/2026/Split_3)
 
-Les ratings sont des **notes de jeu sur 99**. Ils utilisent les percentiles par poste et par ligue des matchs domestiques 2026, avec 45 % pour le KDA, 20 % pour la participation aux éliminations et 35 % pour l’écart d’or à 15 minutes. Le groupe de comparaison exclut les joueurs sous cinq parties. Les deux autres mesures sont repondérées lorsque moins de cinq parties renseignent l’or à 15 minutes.
+### Notes, progression et saison
+
+Les notes de carrière et les caractéristiques sont sur **100**. La référence initiale utilise la saison professionnelle 2026 complète. Les rapports d’avant-match et les suggestions de draft utilisent la date virtuelle. Après 2026, le jeu conserve le dernier patch connu et utilise les parties simulées pour les profils quand l’échantillon est suffisant.
+
+Le calcul dans `backend/player_attributes.py` compare les performances par poste, avec des groupes par ligue, patch et champion quand il y a assez de données. Le poids de l’échantillon vaut `n / (n + 25)`. L’ajustement des performances est limité à ±10 et celui des adversaires à ±5. Le compteur d’entraînement garde les fractions de point entre les splits et chaque point entier compte dans la limite du potentiel.
+
+Les notes de **match** sont sur **10**. Le KDA vaut jusqu’à 4 points, la victoire 2 et le couple farm/vision 4. La vision compte davantage pour les supports. Le bilan du split passé reste disponible pour le recrutement de l’IA.
+
+En championnat, chaque split verse la moitié de la masse salariale annuelle, répartie sur les semaines du calendrier. Le calcul de trésorerie du scouting inclut les engagements en cours et les salaires du prochain demi-exercice. À la signature, le club paie l’indemnité. Les salaires sont prélevés aux échéances prévues.
 
 ### Actualiser les sources de simulation
 
@@ -198,8 +207,6 @@ Une capture `grid-minion/capture/v1` déjà disponible peut servir à vérifier 
 python backend/inspect_grid_capture.py chemin\vers\match.capture.json.gz
 ```
 
-La note est la moyenne historique de la ligue plus `24 × (percentile pondéré − 0,5) × n / (n + 15)`, arrondie et bornée de 1 à 99. Le percentile est compris entre 0 et 1 et `n` désigne le nombre de parties domestiques au poste du joueur. Les moyennes avant la mise à jour étaient de 83,6 en LEC, 84,6 en LCK, 79,5 en LPL, 77,8 en LCS et 77,5 en CBLOL. Le rating d’équipe est la moyenne arrondie du cinq titulaire.
-
 ---
 
 ## Développement
@@ -207,14 +214,19 @@ La note est la moyenne historique de la ligue plus `24 × (percentile pondéré 
 ### Commandes utiles
 
 ```bash
-# Tests backend en mémoire, depuis backend/
-python -m pytest -q --ignore=tests/test_lec_manager.py
+# Depuis backend/
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 
-# Build frontend
-cd frontend && npm run build
+# Depuis frontend/
+npm ci
+npm test -- --watchAll=false --runInBand
+npm run build
 ```
 
-Les tests HTTP historiques de `tests/test_lec_manager.py` écrivent dans la partie du serveur ciblé. Lancez-les sur un serveur dédié à la vérification, depuis une copie du projet sans sauvegarde personnelle, avec `REACT_APP_BACKEND_URL` réglée sur `http://127.0.0.1:8002`, puis exécutez `python -m pytest -q tests/test_lec_manager.py` depuis `backend/`.
+Les tests de l’API utilisent le client FastAPI en mémoire et des répertoires temporaires. Aucun serveur lancé à part n’est nécessaire. La suite comprend deux splits en rapide et en détaillé pour chaque ligue, les scénarios de panne et les votes multijoueur.
+
+Le calendrier et le scouting acceptent `?summary=true`. Pour ouvrir un match ou une fiche complète, utiliser `/api/match/{id}` ou `/api/scouting/all?player_id={id}`. Les routes sans filtre conservent leurs réponses complètes.
 
 ---
 

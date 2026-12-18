@@ -5,7 +5,9 @@ in-process mutation is visible across modules (dict reference
 and object attribute are the same object everywhere).
 """
 
-GAME_STATE: dict = {
+from copy import deepcopy
+
+_DEFAULTS = {
     "initialized": False,
     "user_team": None,
     "teams": {},
@@ -29,6 +31,16 @@ GAME_STATE: dict = {
     "inbox": [],
     "match_previews_sent": {},
 }
+
+
+GAME_STATE = deepcopy(_DEFAULTS)
+
+
+def replace_game(data=None):
+    GAME_STATE.clear()
+    GAME_STATE.update(deepcopy(_DEFAULTS))
+    if data:
+        GAME_STATE.update(data)
 
 
 class _State:

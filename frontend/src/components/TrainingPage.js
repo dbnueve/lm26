@@ -195,7 +195,7 @@ export default function TrainingPage({ userTeam }) {
           <span>Semaine</span>
           <select value={week ?? program.week} disabled={saving}
             onChange={event => setWeek(Number(event.target.value))}>
-            {Array.from({ length: 9 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+            {Array.from({ length: program.weeks }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
       </header>

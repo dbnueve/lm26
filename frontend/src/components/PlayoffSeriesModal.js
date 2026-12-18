@@ -10,7 +10,7 @@ import DraftSystem from "./DraftSystem";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 
 // Playoff Series Modal — Bo5 game-by-game with draft + scoreboard
-const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onClose, onSplitEnd }) => {
+const PlayoffSeriesModal = ({ match, latestMatch, pvp, userTeam, teams, champions, showToast, onClose, onSplitEnd }) => {
   const [phase, setPhase] = useState("pre"); // "pre" | "playing" | "timeline" | "game_result" | "series_done"
   const [t1Wins, setT1Wins] = useState(match.team1_wins || 0);
   const [t2Wins, setT2Wins] = useState(match.team2_wins || 0);
@@ -49,6 +49,19 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
   useEffect(() => {
     if (match.completed) setPhase("series_done");
   }, [match.completed]);
+
+  const sharedDraft = pvp?.draft?.game_number === gameNumber ? pvp.draft : null;
+  const peerResult = latestMatch?.games?.[gameNumber - 1];
+  useEffect(() => {
+    if (!pvp || isTeam1 || phase !== "pre" || !peerResult) return;
+    playingGameNumRef.current = gameNumber;
+    pendingScoreRef.current = { t1: t1Wins + Number(peerResult.winner === match.team1),
+      t2: t2Wins + Number(peerResult.winner === match.team2) };
+    setShowDraft(false);
+    setGameResult(peerResult);
+    if (latestMatch.completed && gameNumber === latestMatch.games.length) setSeriesWinner(latestMatch.winner);
+    setPhase("timeline");
+  }, [pvp, isTeam1, phase, peerResult, gameNumber, latestMatch, t1Wins, t2Wins, match.team1, match.team2]);
 
   const playGame = async () => {
     if (simLock.current) return;
@@ -236,12 +249,19 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
     );
   };
 
-  if (showDraft) {
+  if (showDraft && (!pvp || sharedDraft)) {
     return (
       <motion.div className="modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         <DraftSystem
           champions={champions}
           matchId={match.id}
+          onMpAction={pvp?.onMpDraftAction}
+          mpDraftState={sharedDraft}
+          mpMyTurn={pvp?.mpMyTurn}
+          mpLabel={pvp?.mpLabel}
+          mpSessionId={pvp?.sid}
+          mpMatchId={match.id}
+          mpToken={pvp?.token}
           onComplete={handleDraftComplete}
           onCancel={() => setShowDraft(false)}
         />
@@ -271,14 +291,22 @@ const PlayoffSeriesModal = ({ match, userTeam, teams, champions, showToast, onCl
               )}
               {!seriesWinner && (
                 <div style={{ display: "flex", gap: 16, justifyContent: "center", marginTop: 16 }}>
-                  <button className="btn-secondary" onClick={() => setShowDraft(true)}>
-                    <Sword size={18} style={{ marginRight: 8 }} />
-                    {draftState ? "Redraft" : "Phase de Draft"}
-                  </button>
-                  <button className="btn-primary" onClick={playGame}>
-                    <GameController size={18} style={{ marginRight: 8 }} />
-                    {draftState ? "Lancer la Game" : "Simulation Rapide"}
-                  </button>
+                  {(!pvp || !sharedDraft?.completed) && (
+                    <button className="btn-secondary" onClick={async () => {
+                      if (pvp) await pvp.startMpDraft(match.id);
+                      setShowDraft(true);
+                    }}>
+                      <Sword size={18} style={{ marginRight: 8 }} />
+                      {pvp ? (sharedDraft ? "Rejoindre la draft" : "Draft à deux") : draftState ? "Redraft" : "Phase de Draft"}
+                    </button>
+                  )}
+                  {(!pvp || (sharedDraft?.completed && isTeam1)) && (
+                    <button className="btn-primary" onClick={playGame}>
+                      <GameController size={18} style={{ marginRight: 8 }} />
+                      {pvp || draftState ? "Lancer la manche" : "Simulation rapide"}
+                    </button>
+                  )}
+                  {pvp && !isTeam1 && sharedDraft?.completed && <p>En attente du lancement par l’équipe bleue…</p>}
                 </div>
               )}
               <button className="btn-secondary" style={{ marginTop: 16 }} onClick={onClose}>Fermer</button>

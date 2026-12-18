@@ -33,7 +33,11 @@ def _write_active_slot_file(slot: int) -> None:
     if slot not in (1, 2, 3):
         logging.error(f"_write_active_slot_file: slot invalide {slot}")
         return
-    try:
-        (ROOT_DIR / "active_slot.txt").write_text(str(slot))
-    except Exception as e:
-        logging.error(f"Failed to write active_slot.txt: {e}")
+    path = ROOT_DIR / "active_slot.txt"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(str(slot))
+    tmp.replace(path)
+
+
+def clear_active_slot():
+    (ROOT_DIR / "active_slot.txt").unlink(missing_ok=True)

@@ -77,7 +77,7 @@ const MatchSimulation = ({ match, userTeam, teams, onClose, onStartDraft, draftC
         // no-op — state_changed listener in App.js will open the draft
       }
     } catch (e) {
-      console.error("PvP ready vote failed:", e);
+      setSimError(e.response?.data?.detail || "Vote impossible. Vérifie la connexion et réessaie.");
     } finally {
       setPvpReadying(false);
     }
@@ -167,6 +167,7 @@ const MatchSimulation = ({ match, userTeam, teams, onClose, onStartDraft, draftC
         </div>}
 
         <div className={phase === "timeline" ? "match-screen-content" : undefined} style={{ padding: phase === "timeline" ? 0 : 24 }}>
+          {isPvp && simError && <p role="alert">{simError}</p>}
           {phase === "pre" && !isPvp && (
             <div style={{ textAlign: "center" }}>
               <h3 className="font-heading" style={{ fontSize: 24, marginBottom: 24 }}>

@@ -4,6 +4,7 @@ import "@/Workspace.css";
 import axios from "axios";
 import { AnimatePresence } from "framer-motion";
 import { API, API_CLIENT, PlayerImagesContext, TeamLogosContext, TeamModalContext, withTimeout, useSession } from "./shared";
+import { needsGameRefresh, ownMatch } from "./mpEvents";
 import { useMp2Socket } from "./hooks/useMp2Socket";
 
 import TeamLogo from "./components/TeamLogo";
@@ -51,6 +52,7 @@ function App() {
   const openTeam = React.useCallback((teamId, abbr) => setGlobalTeamModal({ id: teamId, abbr }), []);
   const [currentPage, setCurrentPage] = useState(() => window.location.hash === "#inbox" ? "inbox" : "dashboard");
   const [activeMatch, setActiveMatch] = useState(null);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [activePlayoffMatch, setActivePlayoffMatch] = useState(null);
   const [playoffsRefreshKey, setPlayoffsRefreshKey] = useState(0);
   const [showDraft, setShowDraft] = useState(false);
@@ -105,21 +107,26 @@ function App() {
 
   // Defined here (before loadGameData) so loadGameData can call it after a
   // reconnect/poll to hydrate userTeamData from the server-resolved user_team.
+  const teamRequest = useRef(0);
+  const gameRequest = useRef(0);
+  const draftRequest = useRef(0);
   const loadUserTeam = useCallback(async (teamId) => {
+    const request = ++teamRequest.current;
     try {
       const response = await API_CLIENT.get("/teams/" + teamId);
-      setUserTeamData(response.data);
+      if (request === teamRequest.current) setUserTeamData(response.data);
     } catch (e) {
       console.error("Error loading user team:", e);
     }
   }, []);
 
   const loadGameData = useCallback(async () => {
+    const request = ++gameRequest.current;
     try {
       const [teamsRes, scheduleRes, standingsRes, championsRes, playoffsRes, stateRes] = await withTimeout(
         Promise.all([
           API_CLIENT.get("/teams"),
-          API_CLIENT.get("/schedule"),
+          API_CLIENT.get("/schedule", { params: { summary: true } }),
           API_CLIENT.get("/standings"),
           API_CLIENT.get("/draft/champions"),
           API_CLIENT.get("/playoffs").catch(() => ({ data: null })),
@@ -127,6 +134,7 @@ function App() {
         ])
       );
 
+      if (request !== gameRequest.current) return;
       if (stateRes.data?.dd_version) setDdVersion(stateRes.data.dd_version);
       setTeams(teamsRes.data);
       setSchedule(scheduleRes.data);
@@ -146,8 +154,9 @@ function App() {
       const serverUserTeam = stateData.user_team || null;
       setGameState(prev => {
         const next = { ...prev };
+        if (stateData.league) next.league = stateData.league;
         if (stateData.phase) next.phase = stateData.phase;
-        if (stateData.patch_label) next.patchLabel = stateData.patch_label;
+        if (stateData.patch_label) next.patchLabel = stateData.season > 2026 ? stateData.patch_label + " (référence 2026)" : stateData.patch_label;
         if (serverHasState && serverUserTeam !== prev.userTeam) {
           next.userTeam = serverUserTeam;
         }
@@ -157,10 +166,11 @@ function App() {
         // Fire and forget — userTeamData hydration shouldn't block loadGameData.
         loadUserTeam(serverUserTeam);
       } else if (serverHasState) {
+        teamRequest.current++;
         // Server says no team picked → clear stale data from a previous slot.
         setUserTeamData(null);
       }
-      API_CLIENT.get("/inbox").then(r => setUnreadInbox(r.data.unread_total || 0)).catch(() => {});
+      API_CLIENT.get("/inbox").then(r => { if (request === gameRequest.current) setUnreadInbox(r.data.unread_total || 0); }).catch(() => {});
     } catch (e) {
       console.error("Error loading game data:", e);
     }
@@ -181,10 +191,21 @@ function App() {
       } catch { /* CustomEvent unsupported in very old browsers — ignore */ }
     }
     // Ignore purely informational events; react to anything state-related.
-    if (event === "chat" || event === "ping" || event === "pong") return;
+    if (event === "storage_status") setStorageFailed(Boolean(data?.failed));
+    if (event === "hello") setStorageFailed(Boolean(data?.save_failed));
+    if (!needsGameRefresh(event)) return;
+    if (event === "state_changed" && data?.trigger === "split/next") {
+      setShowSplitEnd(false);
+      setShowInternational(false);
+      setSplitStatus(null);
+      setActivePlayoffMatch(null);
+      setMpDraftState(null);
+      setCurrentPage("dashboard");
+      resumedDraftRef.current = null;
+    }
     loadGameData();
   }, [loadGameData]);
-  useMp2Socket(mp2.sid, mp2.token, onMp2Event);
+  const socket = useMp2Socket(mp2.sid, mp2.token, onMp2Event);
 
   // Keep the roster (players + their team_ids) in sync whenever an MP session
   // is active. Used to drive PvP detection in <MatchSimulation />.
@@ -204,55 +225,42 @@ function App() {
   useEffect(() => {
     if (!mp2.sid) { setMp2Players([]); return; }
     refreshMp2Roster();
+  }, [mp2.sid, refreshMp2Roster]);
+
+  useEffect(() => {
+    if (!mp2.sid) return;
     const handler = (evt) => {
       const ev = evt?.detail?.event;
       // Roster changes on team_picked / peer_joined / ready_changed / state_changed.
       if (["hello", "team_picked", "peer_joined", "ready_changed", "state_changed"].includes(ev)) {
         refreshMp2Roster();
       }
-      // When a PvP match gate fires ("match:<id>" trigger), open the draft
-      // on every peer simultaneously. We use the schedule to look up the
-      // full match record the modal needs.
-      if (ev === "state_changed" && typeof evt?.detail?.data?.trigger === "string"
-          && evt.detail.data.trigger.startsWith("match:")) {
-        const mid = evt.detail.data.trigger.slice("match:".length);
-        setSchedule((current) => {
-          const m = current.find((x) => x.id === mid);
-          if (m) {
-            setActiveMatch(m);
-            setPvpDraftMatch(m);
-            setShowDraft(true);
-          }
-          return current;
-        });
+      const trigger = evt?.detail?.data?.trigger;
+      if (ev === "state_changed" && typeof trigger === "string" && trigger.startsWith("match:")) {
+        const match = ownMatch(schedule, trigger.slice(6), gameState.userTeam);
+        if (!match) return;
+        setActiveMatch(match);
+        setPvpDraftMatch(match);
+        setShowDraft(true);
       }
     };
     window.addEventListener("mp2:session_event", handler);
     return () => window.removeEventListener("mp2:session_event", handler);
-  }, [mp2.sid, refreshMp2Roster]);
+  }, [mp2.sid, refreshMp2Roster, schedule, gameState.userTeam]);
 
-  // When the schedule refreshes (typically after a state_changed broadcast),
-  // re-resolve `activeMatch` from the fresh data. Critical for PvP side 2:
-  // side 1 posts /match/simulate → backend writes `match_details` → schedule
-  // updates → this effect pushes the updated match into MatchSimulation, which
-  // flips its phase to "timeline". Without this, side 2 stays stuck on
-  // "Draft terminée — en attente…".
+  // The other PvP client posts the result. Fetch that replay only, once played.
   useEffect(() => {
-    if (!activeMatch?.id || !schedule?.length) return;
-    const fresh = schedule.find(m => m.id === activeMatch.id);
-    if (!fresh) return;
-    // Shallow identity check on the few fields MatchSimulation reads. Avoids
-    // a setState loop when the schedule reference changes but match contents
-    // are identical.
-    if (
-      fresh.match_details === activeMatch.match_details
-      && fresh.score1 === activeMatch.score1
-      && fresh.score2 === activeMatch.score2
-      && fresh.winner === activeMatch.winner
-      && fresh.played === activeMatch.played
-    ) return;
-    setActiveMatch(fresh);
-  }, [schedule, activeMatch?.id, activeMatch?.match_details, activeMatch?.score1, activeMatch?.score2, activeMatch?.winner, activeMatch?.played]);
+    if (!activeMatch?.id || activeMatch.match_details) return;
+    const match = schedule.find(m => m.id === activeMatch.id && m.played);
+    if (!match) return;
+    let cancelled = false;
+    API_CLIENT.get("/match/" + encodeURIComponent(match.id)).then(({ data }) => {
+      if (!cancelled && data.match_details) setActiveMatch(data);
+    }).catch(() => {
+      if (!cancelled) showToast("Impossible de charger le match. Actualise pour réessayer.", "error");
+    });
+    return () => { cancelled = true; };
+  }, [schedule, activeMatch?.id, activeMatch?.match_details]);
 
   const loadSplitStatus = useCallback(async (userTeamId) => {
     try {
@@ -318,10 +326,18 @@ function App() {
     }
   };
 
-  const handleChangeTeam = () => {
-    // Reset team selection — go back to team picker for next split
-    setShowSplitEnd(false);
-    setGameState(prev => ({ ...prev, userTeam: null }));
+  const handleChangeTeam = async () => {
+    try {
+      await API_CLIENT.post("/split/next?change_team=true");
+      setShowSplitEnd(false);
+      setShowInternational(false);
+      setUserTeamData(null);
+      setCurrentPage("dashboard");
+      setGameState(prev => ({ ...prev, userTeam: null, phase: "preseason" }));
+      await loadGameData();
+    } catch (error) {
+      showToast(error.response?.data?.detail || "Changement d’équipe impossible", "error");
+    }
   };
 
   const getSlotStorageKey = (league) => `esports_manager_active_slot_${league || "LEC"}`;
@@ -340,10 +356,10 @@ function App() {
     setShowSaveSelection(false);
   };
 
-  const startNewSlot = async (slot, league = "LEC") => {
+  const startNewSlot = async (slot, league = "LEC", overwrite = false) => {
     // Starting a solo game must leave the multiplayer context completely.
     if (mp2.sid) mp2.clearSession();
-    await API_CLIENT.post(`/saves/${slot}/new`, { league });
+    await API_CLIENT.post(`/saves/${slot}/new`, { league, overwrite });
     localStorage.setItem(getSlotStorageKey(league), slot);
     setGameState({ initialized: true, userTeam: null, league });
     await loadGameData();
@@ -351,6 +367,10 @@ function App() {
   };
 
   const goToSaveSelection = () => {
+    gameRequest.current++;
+    teamRequest.current++;
+    draftRequest.current++;
+    setStorageFailed(false);
     // Leaving MP for the solo save picker must also clear the MP context.
     if (mp2.sid) mp2.clearSession();
     // Clear all possible slot keys
@@ -427,17 +447,9 @@ function App() {
     showToast("Saison simulée! Les playoffs commencent.", "success");
   };
 
-  const handleMatchComplete = async (playedMatchId) => {
+  const handleMatchComplete = async () => {
     setActiveMatch(null);
     await loadGameData();
-    // Apply optimistic mark AFTER loading from backend — this prevents the
-    // match from reappearing if the backend returned stale data (e.g., a
-    // silent save_state() failure left the match as unplayed in the file).
-    if (playedMatchId) {
-      setSchedule(prev => prev.map(m =>
-        m.id === playedMatchId ? { ...m, played: true } : m
-      ));
-    }
     await loadUserTeam(gameState.userTeam);
     await loadSplitStatus(gameState.userTeam);
     showToast("Match terminé!", "success");
@@ -579,12 +591,13 @@ function App() {
 
   // Fetch the versus draft state (used on mount + on WS updates).
   const fetchMpDraft = useCallback(async () => {
+    const request = ++draftRequest.current;
     if (!mp2.sid || !mp2.token) return;
     try {
       const res = await axios.get(`${API}/mp2/${mp2.sid}/draft`, {
         params: { token: mp2.token },
       });
-      setMpDraftState(res.data || null);
+      if (request === draftRequest.current) setMpDraftState(res.data || null);
     } catch (e) {
       console.warn("mp2 draft fetch failed:", e);
     }
@@ -606,8 +619,8 @@ function App() {
 
   useEffect(() => {
     if (!mp2.sid || !mpDraftState?._mySide) return;
-    const match = schedule.find(entry => entry.id === mpDraftState.match_id && !entry.played);
-    if (!match || ![match.team1, match.team2].includes(gameState.userTeam)) return;
+    const match = ownMatch(schedule, mpDraftState.match_id, gameState.userTeam);
+    if (!match) return;
     const key = mp2.sid + ":" + match.id;
     if (resumedDraftRef.current === key) return;
     resumedDraftRef.current = key;
@@ -620,25 +633,27 @@ function App() {
   // Kick off the shared draft for a PvP match (either player can start it).
   const startMpDraft = useCallback(async (matchId) => {
     if (!mp2.sid || !mp2.token) return;
+    const request = ++draftRequest.current;
     try {
       const res = await axios.post(`${API}/mp2/${mp2.sid}/draft/start`, {
         token: mp2.token, match_id: matchId,
       });
-      setMpDraftState(res.data || null);
+      if (request === draftRequest.current) setMpDraftState(res.data || null);
     } catch (e) {
-      // Most likely: draft already started by peer. Fall back to fetch.
-      fetchMpDraft();
+      showToast(e.response?.data?.detail || "Impossible de démarrer la draft.", "error");
+      await fetchMpDraft();
     }
   }, [mp2.sid, mp2.token, fetchMpDraft]);
 
   // Called by <DraftSystem> in MP mode. Posts the action; state arrives via WS.
   const onMpDraftAction = useCallback(async (champion, action, position = null) => {
     if (!mp2.sid || !mp2.token) return;
+    const request = ++draftRequest.current;
     try {
       const res = await axios.post(`${API}/mp2/${mp2.sid}/draft/action`, {
         token: mp2.token, action, champion, position,
       });
-      setMpDraftState(res.data || null);
+      if (request === draftRequest.current) setMpDraftState(res.data || null);
     } catch (e) {
       const msg = e?.response?.data?.detail || "Action draft refusée";
       showToast(msg, "error");
@@ -664,6 +679,9 @@ function App() {
     // Doing both makes the UI independent of WS delivery for initial state.
     startMpDraft(match.id);
   }, [showDraft, isPvpMatch, pvpDraftMatch, activeMatch, startMpDraft]);
+
+  const playoffPvp = Boolean(mp2.sid && activePlayoffMatch &&
+    [activePlayoffMatch.team1, activePlayoffMatch.team2].every(id => mp2Players.some(p => p.team_id === id)));
 
   if (showSaveSelection) {
     return (
@@ -705,6 +723,17 @@ function App() {
     <TeamLogosContext.Provider value={teamLogos}>
     <PlayerImagesContext.Provider value={playerImages}>
     <div className="app-container">
+      {mp2.sid && storageFailed && (
+        <div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:11000,background:"#691936",color:"white",padding:12}}>
+          Échec de la sauvegarde multijoueur. La partie reste en mémoire. Nouvelle tentative automatique.
+        </div>
+      )}
+      {mp2.sid && !socket.connected && (
+        <div role="status" style={{ position: "fixed", zIndex: 11000, top: 8, right: 12, padding: 10, background: "var(--bg-card, #121b2c)" }}>
+          Connexion au multijoueur…{" "}
+          <button type="button" className="btn-secondary" onClick={socket.retry}>Réessayer</button>
+        </div>
+      )}
       <Navigation
         currentPage={currentPage}
         setCurrentPage={setCurrentPage}
@@ -749,7 +778,8 @@ function App() {
             onPendingResolved={async () => {
               if (gameState.userTeam) await loadUserTeam(gameState.userTeam);
               await loadGameData();
-              API_CLIENT.get("/inbox").then(r => setUnreadInbox(r.data.unread_total || 0)).catch(() => {});
+              const request = gameRequest.current;
+              API_CLIENT.get("/inbox").then(r => { if (request === gameRequest.current) setUnreadInbox(r.data.unread_total || 0); }).catch(() => {});
             }}
           />
         )}
@@ -776,6 +806,7 @@ function App() {
 
         {currentPage === "playoffs" && userTeamData && (
           <PlayoffsPage
+            sharedBracket={mp2.sid ? playoffBracket : null}
             key={playoffsRefreshKey}
             userTeam={userTeamData}
             showToast={showToast}
@@ -793,7 +824,7 @@ function App() {
             teams={teams}
             nextMatch={
               schedule.find(m => !m.played && (m.team1 === userTeamData.id || m.team2 === userTeamData.id)) ||
-              (playoffBracket?.matches || []).find(m => !m.played && (m.team1 === userTeamData.id || m.team2 === userTeamData.id)) ||
+              (playoffBracket?.matches || []).find(m => !m.completed && (m.team1 === userTeamData.id || m.team2 === userTeamData.id)) ||
               null
             }
           />
@@ -861,7 +892,7 @@ function App() {
               onComplete={handleDraftComplete}
               onCancel={() => setShowDraft(false)}
               onMpAction={onMpDraftAction}
-              mpDraftState={mpDraftState}
+              mpDraftState={mpDraftState?.match_id === activeMatch?.id ? mpDraftState : null}
               mpMyTurn={mpMyTurn}
               mpLabel={mpLabel}
               mpSessionId={mp2.sid}
@@ -893,6 +924,10 @@ function App() {
         {activePlayoffMatch && (
           <PlayoffSeriesModal
             match={activePlayoffMatch}
+            latestMatch={playoffBracket?.matches?.find(m => m.id === activePlayoffMatch.id)}
+            pvp={playoffPvp ? { startMpDraft, onMpDraftAction, mpMyTurn, mpLabel,
+              draft: mpDraftState?.match_id === activePlayoffMatch.id ? mpDraftState : null,
+              sid: mp2.sid, token: mp2.token } : null}
             userTeam={userTeamData}
             teams={teams}
             champions={champions}
@@ -935,7 +970,7 @@ function App() {
             splitStatus={splitStatus}
             userTeam={userTeamData}
             onNextSplit={handleNextSplit}
-            onChangeTeam={handleChangeTeam}
+            onChangeTeam={mp2.sid ? null : handleChangeTeam}
           />
         )}
       </AnimatePresence>

@@ -111,7 +111,9 @@ def _simulated_records(state, teams, fixture, scope):
             events = game.get("events") or game.get("timeline") or []
             dragon = next((e.get("team") for e in events if e.get("type") in ("first_dragon", "dragon", "drake")), None)
             records.append({"team": team, "won": winner == team, "length": None,
-                            "bans": bans[(index - 1) * 5:index * 5] if len(bans) == 10 else [],
+                            "bans": (game.get("bans_by_side") or {}).get(
+                                "blue" if index == 1 else "red",
+                                bans[(index - 1) * 5:index * 5] if len(bans) == 10 else []),
                             "picks": {p.get("position"): (p.get("player_name"), p["champion"])
                                       for p in game.get(f"team{index}_stats", ()) if p.get("champion")},
                             "objectives": {label: str(int(int(str(side)) == index)) if str(side) in ("1", "2") else None

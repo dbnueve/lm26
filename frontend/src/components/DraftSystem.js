@@ -263,9 +263,9 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
               {mpLabel || `Phase de Draft - ${isBanPhase ? "BANS" : "PICKS"}`}
             </h2>
             <div style={{ fontSize: 12, color: "var(--text-2)" }}>
-              Tour {(normalizedDraftState?.step ?? 0) + 1}/20 —{" "}
+              Tour {Math.min(20, (normalizedDraftState?.step ?? 0) + 1)}/20 —{" "}
               <span style={{ color: normalizedDraftState?.current_turn === "user" ? "var(--accent)" : "var(--danger)", fontWeight: 600 }}>
-                {normalizedDraftState?.current_turn === "user" ? "Votre tour" : "Tour adversaire"}
+                {normalizedDraftState?.phase === "complete" ? "Draft terminée" : normalizedDraftState?.current_turn === "user" ? "Votre tour" : "Tour adversaire"}
               </span>
               {userSide && <span> · Côté {userSide === "blue" ? "bleu" : "rouge"}</span>}
             </div>
@@ -394,6 +394,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                     return (
                       <div
                         key={name + i}
+                        role="button" tabIndex={0} aria-pressed={isSelected}
+                        onKeyDown={activateOnKey}
                         onClick={() => { setSelectedChampion(name); setSelectedPosition(pos); }}
                         title={s.reason}
                         style={{
@@ -443,6 +445,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                 return (
                   <div
                     key={champ.name}
+                    role="button" tabIndex={blocked ? -1 : 0} aria-disabled={blocked}
+                    aria-pressed={selected} onKeyDown={activateOnKey}
                     onClick={() => { if (!blocked) { setSelectedChampion(champ.name); setSelectedPosition(champ.position || null); } }}
                     data-testid={"champion-" + champ.name.replace(/'/g, "")}
                     style={{
@@ -567,5 +571,12 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
     document.body
   );
 };
+
+function activateOnKey(event) {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    event.currentTarget.click();
+  }
+}
 
 export default DraftSystem;

@@ -3,24 +3,28 @@ LEC Manager Backend API Tests
 Tests for draft system, meta stats, team selection, and game initialization
 """
 import pytest
-import requests
-import os
+# Use the in-process FastAPI client. Never send test mutations to a live save.
+BASE_URL = ""
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
+
+@pytest.fixture
+def requests(fresh_game):
+    return fresh_game
+
 
 class TestGameInitialization:
     """Tests for game initialization and state management"""
     
-    def test_game_init(self):
+    def test_game_init(self, client):
         """POST /api/game/init - Initialize game"""
-        response = requests.post(f"{BASE_URL}/api/game/init")
+        response = client.post("/api/game/init")
         assert response.status_code == 200
         data = response.json()
         assert data["success"] == True
         assert "message" in data
         print(f"✓ Game initialized: {data['message']}")
     
-    def test_game_state(self):
+    def test_game_state(self, requests):
         """GET /api/game/state - Get game state"""
         response = requests.get(f"{BASE_URL}/api/game/state")
         assert response.status_code == 200
@@ -34,7 +38,7 @@ class TestGameInitialization:
 class TestTeamSelection:
     """Tests for team listing and selection"""
     
-    def test_get_teams(self):
+    def test_get_teams(self, requests):
         """GET /api/teams - Get all LEC teams"""
         response = requests.get(f"{BASE_URL}/api/teams")
         assert response.status_code == 200
@@ -57,7 +61,7 @@ class TestTeamSelection:
             assert "budget" in team
         print(f"✓ Retrieved {len(teams)} teams: {[t['abbr'] for t in teams]}")
     
-    def test_select_team_g2(self):
+    def test_select_team_g2(self, requests):
         """POST /api/teams/select/g2 - Select G2 Esports"""
         response = requests.post(f"{BASE_URL}/api/teams/select/g2")
         assert response.status_code == 200
@@ -67,7 +71,7 @@ class TestTeamSelection:
         assert data["team"]["name"] == "G2 Esports"
         print(f"✓ Selected team: {data['team']['name']}")
     
-    def test_get_team_with_roster(self):
+    def test_get_team_with_roster(self, requests):
         """GET /api/teams/g2 - Get team with roster"""
         response = requests.get(f"{BASE_URL}/api/teams/g2")
         assert response.status_code == 200
@@ -82,7 +86,7 @@ class TestTeamSelection:
             assert pos in positions, f"Missing position: {pos}"
         print(f"✓ Team roster has {len(data['players'])} players")
     
-    def test_select_invalid_team(self):
+    def test_select_invalid_team(self, requests):
         """POST /api/teams/select/invalid - Should return 404"""
         response = requests.post(f"{BASE_URL}/api/teams/select/invalid_team")
         assert response.status_code == 404
@@ -92,7 +96,7 @@ class TestTeamSelection:
 class TestMetaStats:
     """Tests for meta statistics from gol.gg data"""
     
-    def test_get_meta_stats(self):
+    def test_get_meta_stats(self, requests):
         """GET /api/meta/stats - Get tournament meta statistics"""
         response = requests.get(f"{BASE_URL}/api/meta/stats")
         assert response.status_code == 200
@@ -124,7 +128,7 @@ class TestMetaStats:
         print(f"✓ Meta stats: {data['total_games']} games, {data['draft_mode']}")
         print(f"  Champions per position: {', '.join([f'{k}:{len(v)}' for k,v in positions.items()])}")
     
-    def test_meta_stats_top_champions(self):
+    def test_meta_stats_top_champions(self, requests):
         """Verify top meta champions have correct data"""
         response = requests.get(f"{BASE_URL}/api/meta/stats")
         data = response.json()
@@ -148,7 +152,7 @@ class TestMetaStats:
 class TestDraftChampions:
     """Tests for draft champion endpoint"""
     
-    def test_get_draft_champions(self):
+    def test_get_draft_champions(self, requests):
         """GET /api/draft/champions - Get champions organized by position"""
         response = requests.get(f"{BASE_URL}/api/draft/champions")
         assert response.status_code == 200
@@ -173,7 +177,7 @@ class TestDraftChampions:
         total_champs = sum(len(champs) for champs in data.values())
         print(f"✓ Draft champions: {total_champs} total across {len(data)} positions")
     
-    def test_draft_champions_tier_distribution(self):
+    def test_draft_champions_tier_distribution(self, requests):
         """Verify tier distribution in draft champions"""
         response = requests.get(f"{BASE_URL}/api/draft/champions")
         data = response.json()
@@ -193,7 +197,7 @@ class TestDraftChampions:
 class TestDraftSystem:
     """Tests for the Fearless Draft system"""
     
-    def test_draft_start(self):
+    def test_draft_start(self, requests):
         """POST /api/draft/start - Initialize draft state"""
         response = requests.post(f"{BASE_URL}/api/draft/start")
         assert response.status_code == 200
@@ -211,7 +215,7 @@ class TestDraftSystem:
         
         print(f"✓ Draft started: phase={data['phase']}, turn={data['current_turn']}")
     
-    def test_draft_ban_action(self):
+    def test_draft_ban_action(self, requests):
         """POST /api/draft/action - Ban a champion"""
         # Start fresh draft
         requests.post(f"{BASE_URL}/api/draft/start")
@@ -236,43 +240,29 @@ class TestDraftSystem:
         
         print(f"✓ Ban action: User banned K'Sante, AI banned {ai_ban}")
     
-    def test_draft_pick_action(self):
+    def test_draft_pick_action(self, requests):
         """POST /api/draft/action - Pick a champion after bans"""
-        # Start fresh draft
-        requests.post(f"{BASE_URL}/api/draft/start")
-        
-        # Complete ban phase (3 bans each)
-        bans = ["K'Sante", "Rumble", "Azir"]
-        for ban in bans:
-            requests.post(f"{BASE_URL}/api/draft/action", json={
-                "action": "ban",
-                "champion": ban
-            })
-        
-        # Now pick phase - pick Yunara for ADC
-        response = requests.post(f"{BASE_URL}/api/draft/action", json={
-            "action": "pick",
-            "champion": "Yunara",
-            "position": "ADC"
-        })
-        assert response.status_code == 200
+        draft = requests.post("/api/draft/start").json()
+        pool = draft["champions_by_position"]
+        for _ in range(3):
+            ban = next(c["name"] for c in pool["TOP"] if c["name"] not in draft["banned_champions"])
+            response = requests.post("/api/draft/action", json={"action": "ban", "champion": ban})
+            assert response.status_code == 200, response.text
+            draft = response.json()
+        adc = next(c["name"] for c in pool["ADC"] if c["name"] not in draft["banned_champions"])
+        response = requests.post("/api/draft/action", json={"action": "pick", "position": "ADC", "champion": adc})
+        assert response.status_code == 200, response.text
         data = response.json()
-        
-        # Verify user pick
         assert len(data["user_picks"]) == 1
-        assert data["user_picks"][0]["champion"] == "Yunara"
+        assert data["user_picks"][0]["champion"] == adc
         assert data["user_picks"][0]["position"] == "ADC"
-        assert "Yunara" in data["picked_champions"]
-        
-        # Verify AI also picked
+        assert adc in data["picked_champions"]
         assert len(data["enemy_picks"]) == 2
         for ai_pick in data["enemy_picks"]:
             assert ai_pick["champion"] in data["picked_champions"]
-            assert ai_pick["champion"] != "Yunara", "AI should not pick same champion"
-        
-        print(f"✓ Pick action: User picked Yunara (ADC), AI picked {ai_pick['champion']} ({ai_pick['position']})")
-    
-    def test_draft_complete_flow(self):
+            assert ai_pick["champion"] != adc
+
+    def test_draft_complete_flow(self, requests):
         """Play both ban and pick phases through completion."""
         response = requests.post(f"{BASE_URL}/api/draft/start")
         assert response.status_code == 200, response.text
@@ -304,7 +294,7 @@ class TestDraftSystem:
         assert len(set(draft["banned_champions"]) | set(draft["picked_champions"])) == 20
 
 
-    def test_draft_unavailable_champion(self):
+    def test_draft_unavailable_champion(self, requests):
         """Test that banned/picked champions cannot be selected"""
         # Start fresh draft
         requests.post(f"{BASE_URL}/api/draft/start")
@@ -323,7 +313,7 @@ class TestDraftSystem:
         assert response.status_code == 400
         print("✓ Cannot select already banned champion (returns 400)")
     
-    def test_ai_bans_high_presence_champions(self):
+    def test_ai_bans_high_presence_champions(self, requests):
         """Verify AI bans high-presence meta champions"""
         # Get meta stats to know high-presence champions
         meta_response = requests.get(f"{BASE_URL}/api/meta/stats")
@@ -361,7 +351,7 @@ class TestDraftSystem:
 class TestDashboardData:
     """Tests for dashboard-related endpoints"""
     
-    def test_standings(self):
+    def test_standings(self, requests):
         """GET /api/standings - Get team standings"""
         response = requests.get(f"{BASE_URL}/api/standings")
         assert response.status_code == 200
@@ -379,7 +369,7 @@ class TestDashboardData:
         
         print(f"✓ Standings: {len(standings)} teams ranked")
     
-    def test_schedule(self):
+    def test_schedule(self, requests):
         """GET /api/schedule - Get match schedule"""
         response = requests.get(f"{BASE_URL}/api/schedule")
         assert response.status_code == 200
@@ -397,7 +387,7 @@ class TestDashboardData:
         
         print(f"✓ Schedule: {len(schedule)} matches")
     
-    def test_all_players(self):
+    def test_all_players(self, requests):
         """GET /api/players - Get all players"""
         response = requests.get(f"{BASE_URL}/api/players")
         assert response.status_code == 200
@@ -419,7 +409,7 @@ class TestDashboardData:
 class TestScoutingSystem:
     """Tests for ERL scouting system"""
     
-    def test_get_erl_players(self):
+    def test_get_erl_players(self, requests):
         """GET /api/scouting/erl - Get ERL/Academy players"""
         response = requests.get(f"{BASE_URL}/api/scouting/erl")
         assert response.status_code == 200
