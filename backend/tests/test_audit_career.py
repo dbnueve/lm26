@@ -19,7 +19,12 @@ def test_bad_slot_and_write_failure_leave_previous_game_playable(fresh_game, mon
     with monkeypatch.context() as patch:
         def fail(*args, **kwargs):
             raise OSError("disk full")
-        patch.setattr("persistence.json.dump", fail)
+        write = type(path).write_text
+        def write_slot(target, *args, **kwargs):
+            if target == get_save_path(3).with_suffix(".tmp"):
+                return fail()
+            return write(target, *args, **kwargs)
+        patch.setattr(type(path), "write_text", write_slot)
         assert client.post("/api/saves/3/new").status_code == 507
     assert state.active_slot == 1 and game["user_team"] == "g2"
     assert not get_save_path(3).exists()

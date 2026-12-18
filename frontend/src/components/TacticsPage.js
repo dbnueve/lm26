@@ -298,6 +298,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
       </Section>
 
       {[
+        ["dragon", "Premier dragon", [["balanced", "Selon la priorité"], ["contest", "Contester"], ["trade", "Échanger contre une tour"]]],
         ["ahead", "En contrôle de la carte", [["secure", "Sécuriser la zone"], ["accelerate", "Accélérer le siège"]]],
         ["behind", "Sous pression", [["defend", "Défendre la base"], ["force", "Forcer un combat"]]]
       ].map(([field, title, choices]) => (

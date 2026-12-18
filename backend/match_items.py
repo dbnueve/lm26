@@ -187,6 +187,36 @@ def _purchase_plan(profile: str, role: str, catalogue: dict) -> tuple[str | None
     return opener, targets
 
 
+def projected_spikes(picks, enemies, version, minute, team_lead):
+    """Estimate completed cores before combat. Exact purchases are resolved in replay."""
+    if not picks:
+        return None
+    shop = catalogue_for(version)
+    spikes = []
+    for pick in picks:
+        role = pick.get("position")
+        name = unicodedata.normalize("NFKD", pick.get("champion") or "").lower()
+        key = re.sub(r"[^a-z0-9]", "", name)
+        if role not in ROLE_GOLD_WEIGHTS:
+            continue
+        opener, targets = _purchase_plan(f"{key}|{role}", role, shop)
+        if not targets:
+            continue
+        adapt_targets(targets, shop["items"], enemies)
+        # Convert the phase's signed advantage into an income estimate, not a second payout.
+        income = max(0, minute * 1450 + team_lead / 2) * ROLE_GOLD_WEIGHTS[role] / 10000
+        wallet = 500 + income - (shop["items"][opener]["cost"] if opener else 0)
+        core = 0
+        for target in targets:
+            item = shop["items"][target]
+            if wallet < item["cost"]:
+                break
+            wallet -= item["cost"]
+            core += is_completed_item(item)
+        spikes.append(core)
+    return round(sum(spikes) / len(spikes), 2) if spikes else None
+
+
 def _combine(item: str, inventory: list, catalogue: dict) -> tuple[list, int]:
     remaining = inventory.copy()
     credit = 0

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Lightning, Check, Star, Globe } from "@phosphor-icons/react";
 import { API_CLIENT, PlayerImagesContext, toFlag, formatMoney } from "../shared";
 import PlayerDetailModal from "./PlayerDetailModal";
-import { ATTRIBUTE_LABELS } from "./PlayerAttributes";
+import { ATTRIBUTE_LABELS, AttributeComparison } from "./PlayerAttributes";
 
 const MAJOR_LEAGUES = ["LEC", "LCK", "LPL", "LCS", "CBLOL"];
 const LEAGUE_COLORS = {
@@ -151,6 +151,20 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
     }
   };
 
+  const trial = async player => {
+    setReportPending(true);
+    setReportFeedback("");
+    try {
+      const { data } = await API_CLIENT.post(`/scouting/trials/${encodeURIComponent(player.id)}`);
+      setReportFeedback(`Essai contre ${data.opponent} · ${data.won ? "Victoire" : "Défaite"} · ${data.champion} · ${data.kda.join("/")}`);
+      onReportCreated?.();
+    } catch (error) {
+      setReportFeedback(error.response?.data?.detail || "Essai indisponible.");
+    } finally {
+      setReportPending(false);
+    }
+  };
+
   const handleSort = (col) => {
     if (sortBy === col) setSortDir(d => d === "asc" ? "desc" : "asc");
     else { setSortBy(col); setSortDir("desc"); }
@@ -194,6 +208,10 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
     }
     return [...list].sort((a, b) => {
       const va = a[sortBy] ?? 0, vb = b[sortBy] ?? 0;
+      if (sortBy === "potential") {
+        return (sortDir === "asc" ? 1 : -1) * (a.potential_range[0] - b.potential_range[0]
+          || a.potential_range[1] - b.potential_range[1]);
+      }
       return (sortDir === "asc" ? va - vb : vb - va) || a.name.localeCompare(b.name);
     });
   }, [allPlayers, searchTerm, positionFilter, majorLeague, subLeagueFilter, sortBy, sortDir,
@@ -422,8 +440,8 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 title={player.attribute_profile?.opponent_games ? `Note brute ${player.attribute_profile.rating_raw} · correction adversaires ${player.attribute_profile.opponent_adjustment}` : undefined}>
                 {player.rating}
               </span>
-              <span className="font-stats" style={{ fontWeight: 700, color: getPotentialColor(player.potential) }}>
-                {player.potential_range?.join("–") ?? player.potential}
+              <span className="font-stats" style={{ fontWeight: 700, color: getPotentialColor(player.potential_range[0]) }}>
+                {player.potential_range.join("–")}
               </span>
               <span style={{ fontSize: 11 }}>
                 <span style={{ color: leagueColor, fontWeight: 700, fontSize: 10 }}>{player.scouting_for}</span>
@@ -465,6 +483,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                     <p>Note de jeu {sp.rating} · Potentiel estimé {sp.potential_range?.join("–") ?? "inconnu"}
                       {delta !== null && ` · Écart ${delta >= 0 ? "+" : ""}${delta}`}</p>
                     <p>Observation · {sp.observed_weeks || 0}/3 semaines. Demander un rapport lance le suivi.</p>
+                    <AttributeComparison player={sp} starter={starter} />
                     {sp.attribute_profile && <p>Note calculée sur {sp.attribute_profile.games} parties · {sp.attribute_profile.source}</p>}
                   </section>
                   <p>{SOURCE_LABELS[evidence.source]}
@@ -484,7 +503,10 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                   </div>
                   <button type="button" className="btn-secondary" disabled={reportPending}
                     onClick={() => requestReport(sp)}>Recevoir un rapport</button>
+                  <button type="button" className="btn-secondary" disabled={reportPending}
+                    onClick={() => trial(sp)}>Essai en scrim · 1 par semaine</button>
                   {reportFeedback && <p role="status">{reportFeedback}</p>}
+                  {sp.age != null && sp.age <= 22 && <p>Cette recrue rejoint l’académie jusqu’à sa titularisation.</p>}
                   {signError && <p role="alert">{signError}</p>}
                   <button
                     className="btn-primary"

@@ -4,6 +4,8 @@ All public functions that need GAME_STATE receive it as a parameter or via
 the helper functions _get_team_champ_pool / _get_team_champ_pool_by_pos.
 """
 import random
+from functools import lru_cache
+from champion_season import patch_context, patch_number
 from typing import Optional
 from app_state import GAME_STATE
 from grid_draft_history import profile_for
@@ -475,6 +477,43 @@ def comp_score(picks: list) -> float:
     return dmg_sc + cc_sc + syn_sc + meta_sc + plan_sc
 
 
+@lru_cache(maxsize=6)
+def _lane_history(day, patch):
+    from matchup_stats import professional_lanes
+    table = {}
+    cutoff = patch_number(patch)
+    for lane in professional_lanes():
+        if not lane["date"] or lane["date"] >= day or not lane["patch"]:
+            continue
+        if not (0, 0) < patch_number(lane["patch"]) <= cutoff:
+            continue
+        blue, red = lane["blue"], lane["red"]
+        gap = blue["gold15"]
+        if gap is None:
+            continue
+        for own, opponent, delta in ((blue, red, gap), (red, blue, -gap)):
+            key = lane["role"], own["champion"], opponent["champion"]
+            values = table.setdefault(key, [0, 0])
+            values[0] += 1
+            values[1] += delta
+    return table
+
+
+def lane_evidence(draft, position, champion, enemies):
+    opponent = next((p.get("champion") for p in enemies if isinstance(p, dict)
+                     and p.get("position") == position), None)
+    if not opponent:
+        return 0, None
+    context = draft if draft.get("patch_date") and draft.get("patch") else patch_context(GAME_STATE)
+    history = _lane_history(context["patch_date"], context["patch"])
+    games, total = history.get((position, champion, opponent), (0, 0))
+    if games < 5:
+        return 0, None
+    # Shrink early samples toward even and cap the influence of a single lane.
+    bias = max(-3, min(3, total / (games + 15) / 100))
+    return bias, f"{total / games:+.0f} or à 15 min contre {opponent} ({games} parties pro)"
+
+
 def delta_analyzer(
     candidate: str,
     pos: str,
@@ -677,6 +716,7 @@ def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -
             if name in unavailable:
                 continue
             score = delta_analyzer(name, pos, my_picks, enemy_picks, needed_positions, step)
+            score += lane_evidence(draft, pos, name, enemy_picks)[0]
             score += history.bias(name, "pick", step + 1)
             score += series_pick_score(starters.get(pos, {}), pos, name, draft, unavailable)[0]
             candidates.append((name, pos, score))

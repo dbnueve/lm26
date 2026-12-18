@@ -6,7 +6,7 @@ import math
 import random
 from typing import Optional
 
-from match_items import attach_item_timelines
+from match_items import attach_item_timelines, projected_spikes
 from match_economy import event_second, respawn_delay, team_gold_timeline
 from match_structures import (
     SIEGE_EVENTS, STRUCTURE_EVENTS, available_attackers, confirm_structure_captures, resolve_structures,
@@ -22,9 +22,11 @@ def resolve_late_game(powers, leader, gold, minute, plans, rng=random):
     log = []
     control = leader
     lead = min(7, gold / 1200) * (1 if leader == 1 else -1)
-    for turn in range(12):
+    turn = 0
+    while True:
         calls = []
         pressure = []
+        builds = []
         for side, plan in enumerate(plans, 1):
             ahead = side == control
             call = plan.get("ahead", "secure") if ahead else plan.get("behind", "defend")
@@ -32,18 +34,24 @@ def resolve_late_game(powers, leader, gold, minute, plans, rng=random):
             tempo = {"late": 2, "early": -1}.get(plan.get("game_timing"), 0)
             risk = 6 if call in ("force", "accelerate") else 2
             pressure.append(powers[side-1] + tempo + rng.gauss(0, risk))
+            builds.append(projected_spikes(plan.get("picks"), plans[2-side].get("picks") or (),
+                                           plan.get("version"), minute, lead * (1200 if side == 1 else -1200)))
         delta = pressure[0] - pressure[1] + lead
+        if None not in builds:
+            delta += max(-3, min(3, (builds[0] - builds[1]) * 3))
         if turn:
-            delta += (1 if control == 1 else -1) * (4 if calls[control-1] == "accelerate" else 2)
+            advantage = 4 if calls[control-1] == "accelerate" else 2
+            delta += (1 if control == 1 else -1) * (advantage + max(0, turn - 5) * 3)
         side = 1 if rng.random() < 1 / (1 + math.exp(-delta / 19)) else 2
-        finish = turn > 0 and (side == control or turn == 11)
-        log.append({"minute": minute, "team": side, "calls": calls,
+        finish = turn > 0 and side == control
+        log.append({"minute": minute, "team": side, "calls": calls, "projected_cores": builds,
                     "action": "breakthrough" if finish else "defence" if turn else "control"})
         if finish:
             return side, minute + 1, log
         control = side
         lead = lead * .65 + (2 if side == 1 else -2)
         minute += 1 if calls[side-1] == "accelerate" else 2
+        turn += 1
 
 
 def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None) -> dict:
@@ -64,7 +72,9 @@ def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None)
 
     gold_early = abs(early_p1 - early_p2) * random.uniform(60, 130)
     first_blood_team = early_win if random.random() < 0.65 else (3 - early_win)
-    first_drake_team = early_win if random.random() < 0.60 else (3 - early_win)
+    drake_delta = sum(sign * {"contest": .12, "trade": -.12}.get(plan.get("dragon"), 0)
+                      for sign, plan in zip((1, -1), plans))
+    first_drake_team = 1 if random.random() < (.60 if early_win == 1 else .40) + drake_delta else 2
 
     phases.append({
         "name": "Early Game",
@@ -75,6 +85,8 @@ def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None)
         "first_drake": first_drake_team,
         "first_tower": early_win if random.random() < 0.70 else (3 - early_win),
     })
+    if plans[2-first_drake_team].get("dragon") == "trade" and random.random() < .7:
+        phases[0]["first_tower"] = 3 - first_drake_team
     events.append({
         "time": f"{random.randint(3, 8)}:00",
         "type": "first_blood",
@@ -624,6 +636,7 @@ def generate_detailed_events(
             ]
             assist_count = min(player.get("assists", 0), len(eligible))
             player["assists"] = assist_count
+            player["perf_score"] = _player_performance_score(player, team == winner, duration)
             for event in random.sample(eligible, assist_count):
                 event["assist_positions"].append(position)
 
@@ -655,7 +668,7 @@ def apply_final_economy(result: dict, team1_stats: list, team2_stats: list) -> N
             if point.get("minute") == 15:
                 stats["at_15"] = {k: point[k] for k in ("gold_earned", "cs", "xp") if k in point}
                 break
-        stats.update({key: economy[key] for key in ("gold", "gold_earned", "gold_available")})
+        stats.update({key: economy[key] for key in ("assists", "perf_score", "gold", "gold_earned", "gold_available")})
 
 
 def _player_performance_score(player_stats: dict, won: bool, game_duration: float) -> float:
@@ -785,6 +798,9 @@ def generate_player_stats(
                     if c["name"] not in used_champs
                 ]
                 pool = meta_pool[:10]
+            if not pool:
+                pool = [c["name"] for choices in meta_champions.values() for c in choices
+                        if c["name"] not in used_champs]
             if pool:
                 champion = random.choice(pool)
                 used_champs.add(champion)

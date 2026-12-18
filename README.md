@@ -184,6 +184,16 @@ Les notes de **match** sont sur **10**. Le KDA vaut jusqu’à 4 points, la vict
 
 En championnat, chaque split verse la moitié de la masse salariale annuelle, répartie sur les semaines du calendrier. Le calcul de trésorerie du scouting inclut les engagements en cours et les salaires du prochain demi-exercice. À la signature, le club paie l’indemnité. Les salaires sont prélevés aux échéances prévues.
 
+### Préparer et analyser une rencontre
+
+Dans **Entraînement**, une séance de scrim peut se jouer en BO5 Fearless. Les choix manuels s’appliquent à la première manche. Chaque champion joué devient indisponible pour les deux équipes jusqu’à la fin de la série. La série entière occupe un créneau et coûte une séance. Chaque manche entraîne les champions joués par les titulaires. Une séance simple cible les choix manuels. Les scrims restent séparés du classement et des statistiques officielles.
+
+Dans **Tactiques**, choisissez la priorité du premier dragon, le côté fort et les consignes avec ou sans le contrôle de la carte. La draft tient compte du poste, des champions travaillés et de la profondeur du pool en série. Face à un adversaire révélé, les recommandations utilisent les écarts d’or à 15 minutes des confrontations au même poste. Seuls les matchs antérieurs à la date virtuelle, sur un patch déjà disponible, entrent dans le calcul. Il faut au moins cinq mesures. Le poids augmente avec l’échantillon.
+
+Le rapport d’après-match estime les chances de victoire à 10, 15, 20 et 25 minutes quand les relevés existent. Le modèle utilise uniquement l’écart d’or et a été ajusté sur Oracle’s Elixir 2025. Les variations affichées en points concernent l’équipe. Le détail des revenus distingue les éliminations avec leurs assists, les tours, les objectifs neutres et la composante simulée de farm et de pression. Les anciennes parties sans ventilation restent lisibles. Pendant les combats de fin de partie, le moteur estime les objets accessibles selon la composition et les ressources. Le détail des achats est reconstruit ensuite.
+
+Dans **Scouting**, demander un rapport commence trois semaines d’observation. La fourchette de potentiel se resserre chaque semaine. La comparaison avec le titulaire utilise les caractéristiques mesurées chez les deux joueurs. Un essai par semaine permet de tester une recrue sans modifier l’effectif ni le classement. Les recrues du vivier de 22 ans ou moins rejoignent l’académie jusqu’à leur titularisation.
+
 ### Actualiser les sources de simulation
 
 Placez les deux CSV Oracle’s Elixir dans `data/` à la racine du projet. Les pools et les statistiques de patch utilisent les lignes renseignées jusqu’à la date de la sauvegarde. Les catalogues Riot et les drafts GRID sont enregistrés dans `backend/`.

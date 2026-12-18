@@ -77,6 +77,7 @@ class TeamTrainingPlanRequest(BaseModel):
 
 
 class WeeklyTrainingSession(BaseModel):
+    fearless: bool = False
     activity: Literal["off", "scrims", "vod_review", "bootcamp", "rest"]
     focus_lane: Literal["top", "mid", "bot"] = "mid"
     picks: Dict[str, str] = Field(default_factory=dict)

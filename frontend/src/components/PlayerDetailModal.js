@@ -70,7 +70,8 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
             {imgUrl && <img loading="lazy" src={imgUrl} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
           </span>} />
         <div className="champion-profile-content detail-profile-player-content">
-          <ProfileTotals items={[["Note globale", `${player.rating}/100`, true], ["Potentiel", player.potential],
+          <ProfileTotals items={[["Note globale", `${player.rating}/100`, true],
+            [player.potential_range ? "Potentiel estimé" : "Potentiel", player.potential_range?.join("–") ?? player.potential],
             ["KDA", player.kda?.toFixed(2)], ["CS/min", player.cs_min?.toFixed(1)]]} />
           <ProfileNav label="Rubriques de la fiche joueur" tabs={tabs} active={tab} onChange={setTab} />
 

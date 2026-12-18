@@ -50,13 +50,18 @@ def turret_rewards(event: dict) -> tuple[int, int]:
 
 def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: list, team2_stats: list) -> list:
     rewards = defaultdict(int)
+    net_rewards = defaultdict(lambda: {"kills": 0, "towers": 0, "monsters": 0})
     for event in events:
         global_gold, local_gold = turret_rewards(event)
         value = global_gold * 5 + local_gold or OBJECTIVE_GOLD.get(event.get("type"), 0)
         if event.get("killer_position"):
             value += sum(kill_bounty(event))
         if value and event.get("team") in (1, 2):
-            rewards[event_minute(event), event["team"]] += value
+            minute = event_minute(event)
+            rewards[minute, event["team"]] += value
+            category = ("kills" if event.get("killer_position") else "towers"
+                        if event["type"] in {"first_tower", "tower", "nexus_tower"} else "monsters")
+            net_rewards[minute][category] += value if event["team"] == 1 else -value
 
     # CS is the simulated final count. Spread its value across the match because we
     # do not simulate each minion death. Phase control supplies a smaller farm swing.
@@ -71,6 +76,7 @@ def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: l
     checkpoints = sorted(pressure.items())
     timeline = [{"minute": 0, "g1": 2500, "g2": 2500}]
     accumulated = [0, 0]
+    breakdown = {"kills": 0, "towers": 0, "monsters": 0}
     checkpoint = 1
     for minute in range(1, duration + 1):
         while minute > checkpoints[checkpoint][0]:
@@ -84,4 +90,9 @@ def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: l
         accumulated[1] += rewards[minute, 2]
         timeline.append({"minute": minute, "g1": max(timeline[-1]["g1"], base + farm_gap // 2 + accumulated[0]),
                          "g2": max(timeline[-1]["g2"], base - (farm_gap + 1) // 2 + accumulated[1])})
+        for category, amount in net_rewards.get(minute, {}).items():
+            breakdown[category] += amount
+        if minute in (10, 15, 20, 25) or minute == duration:
+            gap = timeline[-1]["g1"] - timeline[-1]["g2"]
+            timeline[-1]["gap_sources"] = {**breakdown, "farm_pressure": gap - sum(breakdown.values())}
     return timeline

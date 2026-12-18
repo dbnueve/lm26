@@ -134,7 +134,8 @@ def runtime_draft(oracle):
 
 
 def simulate(draft, values, roles, completed, power=(80, 80), version=None):
-    game = simulate_match_phases(*power)
+    plans = [{"version": version, "picks": draft[side]} for side in ("blue", "red")]
+    game = simulate_match_phases(*power, plans=plans)
     duration, winner = game["duration"], game["winner"]
     k1, k2 = generate_kill_totals(duration, winner == 1)
     blue = generate_player_stats({}, {}, "blue", winner == 1, duration, k1, k2, dict, draft["blue"])

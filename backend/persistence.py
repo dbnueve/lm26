@@ -32,8 +32,11 @@ def save_state(*, restoring=False):
     path = get_save_path(state.active_slot)
     tmp = path.with_suffix(".tmp")
     try:
-        with tmp.open("w", encoding="utf-8") as stream:
-            json.dump({**GAME_STATE, "save_version": 2}, stream, allow_nan=False)
+        # Encode once with the accelerated encoder rather than issuing millions
+        # of tiny writes for a career containing detailed replays.
+        payload = json.dumps({**GAME_STATE, "save_version": 2}, allow_nan=False,
+                             ensure_ascii=False, separators=(",", ":"))
+        tmp.write_text(payload, encoding="utf-8")
         if path.exists() and not restoring:
             read_save(path)
             backup = path.with_suffix(".bak")

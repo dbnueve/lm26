@@ -207,16 +207,34 @@ def prepare_training_for_week(team, week, available_champions, simulate_scrim):
             if activity == "scrims":
                 picks = {role: champion for role, champion in session.get("picks", {}).items()
                          if champion in available_champions and role in lineup}
-                report.update(simulate_scrim(session["opponent_id"], session["focus_lane"], picks))
+                if session.get("fearless"):
+                    excluded = set()
+                    games = []
+                    wins = 0
+                    while max(wins, len(games) - wins) < 3:
+                        game = simulate_scrim(session["opponent_id"], session["focus_lane"],
+                                              picks if not games else {}, excluded)
+                        excluded.update(game["champions"])
+                        games.append(game)
+                        wins += int(game["won"])
+                    report.update(games[0], series=games, series_score=[wins, len(games) - wins])
+                else:
+                    report.update(simulate_scrim(session["opponent_id"], session["focus_lane"], picks))
                 report["opponent_id"] = session["opponent_id"]
                 report["opponent_name"] = GAME_STATE["teams"][session["opponent_id"]]["name"]
                 practice_together(team, lineup, session["focus_lane"])
                 report["duo_focus"] = {"top": "TOP / JGL", "mid": "MID / JGL",
                                        "bot": "ADC / SUP et JGL / SUP"}[session["focus_lane"]]
-                for role, champion in picks.items():
-                    player = players[lineup[role]]
-                    champion_games = player.setdefault("scrim_champion_games", {}).setdefault(role, {})
-                    champion_games[champion] = champion_games.get(champion, 0) + 1
+                # In Fearless the whole lineup trains depth, including the opening game.
+                # Ordinary scrims keep their targeted practice bonus.
+                for game in report.get("series", [report]):
+                    for row in game["lineup"]:
+                        role, champion = row["position"], row.get("champion")
+                        if role not in lineup or not champion or ("series" not in report and role not in picks):
+                            continue
+                        player = players[lineup[role]]
+                        champion_games = player.setdefault("scrim_champion_games", {}).setdefault(role, {})
+                        champion_games[champion] = champion_games.get(champion, 0) + 1
             record_training_expense(team, cfg["label"], cost)
             report.update(status="completed", cost=cost)
         for player in participants:

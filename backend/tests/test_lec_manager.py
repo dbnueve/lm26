@@ -425,6 +425,9 @@ class TestScoutingSystem:
             assert "position" in player
             assert "rating" in player
             assert "potential" in player
+            assert player["potential"] is None
+            low, high = player["potential_range"]
+            assert player["rating"] <= low <= high <= 100
             assert "league" in player
         
         # Check for different leagues

@@ -52,6 +52,18 @@ const RosterPage = ({ userTeam, onSwapPlayers }) => {
         )}
       </div>
 
+      {players.some(p => p.academy && !p.is_starter) && <section className="card" style={{ padding: 16 }}>
+        <h3>Académie</h3>
+        <p>Développement hebdomadaire · Une titularisation marque la promotion en équipe première.</p>
+        {players.filter(p => p.academy && !p.is_starter).map(p => <div key={p.id} style={{ marginTop: 10 }}>
+          {p.position} · {p.name} · {(p.training_progress || 0).toFixed(2)} point(s) de progression
+          <button type="button" className="btn-secondary" style={{ marginLeft: 12 }}
+            disabled={!players.some(q => q.position === p.position && q.is_starter)}
+            onClick={() => onSwapPlayers(p.id, players.find(q => q.position === p.position && q.is_starter).id)}>
+            Promouvoir et titulariser
+          </button>
+        </div>)}
+      </section>}
       {/* Position sections */}
       {POSITIONS.map(pos => {
         const posPlayers = players.filter(p => p.position === pos);

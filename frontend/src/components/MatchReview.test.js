@@ -1,4 +1,11 @@
-import { checkpoints } from "./MatchReview";
+import { checkpoints, explainGap } from "./MatchReview";
+
+test("les variations d’or se lisent depuis le camp du manager, sans inventer les anciennes données", () => {
+  const start = {kills: 400, towers: 0, monsters: 0, farm_pressure: -10};
+  const end = {kills: 400, towers: -550, monsters: 75, farm_pressure: 10};
+  expect(explainGap(start, end, false).map(row => row.value)).toEqual([550, -75, -20]);
+  expect(explainGap(undefined, end, true)).toEqual([]);
+});
 
 test("les estimations se limitent aux relevés disponibles et s’inversent selon le camp", () => {
   const gold = [{ minute: 5, g1: 1, g2: 2 }, { minute: 10, g1: 15000, g2: 15000 },

@@ -35,6 +35,8 @@ def test_scouting_rating_recalculates_2026_without_overwriting_player_data(fresh
     api_player = next(player for player in fresh_game.get("/api/scouting/all").json() if player["id"] == player_id)
     assert api_player["scouting_evidence"]["games"] == profile["games"]
     assert api_player["scouting_evidence"]["as_of"] == day
+    assert "potential" not in api_player
+    assert len(api_player["potential_range"]) == 2
 
 
 def test_scouting_keeps_watched_identity_and_distinguishes_homonyms():

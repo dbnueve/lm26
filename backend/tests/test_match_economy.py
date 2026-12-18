@@ -2,6 +2,39 @@ from match_economy import team_gold_timeline
 from match_items import MATCH_INCOME_WEIGHTS, _allocate_player_gold
 
 
+def test_quick_game_keeps_only_eligible_assists_and_recalculates_performance():
+    import random
+    from simulation import apply_final_economy, simulate_match_phases, _player_performance_score
+
+    state = random.getstate()
+    try:
+        random.seed(2626)
+        game = simulate_match_phases(80, 80)
+        blue, red = [[{"position": role, "assists": 10, "kills": 0, "deaths": 0}
+                      for role in ("TOP", "JUNGLE", "MID", "ADC", "SUPPORT")] for _ in range(2)]
+        apply_final_economy(game, blue, red)
+        for side, players in enumerate((blue, red), 1):
+            for player in players:
+                assert player["assists"] == 0
+                assert player["perf_score"] == _player_performance_score(player, game["winner"] == side, game["duration"])
+    finally:
+        random.setstate(state)
+
+
+def test_gold_sources_reconcile_at_each_checkpoint():
+    events = [{"type": "first_blood", "team": 1, "time": "10:00", "killer_position": "ADC"},
+              {"type": "tower", "team": 2, "time": "10:01"},
+              {"type": "baron", "team": 1, "time": "22:01"}]
+    timeline = team_gold_timeline([], events, 29, [{"cs": 100}], [{"cs": 120}])
+    assert timeline[10]["gap_sources"]["kills"] == 400
+    assert timeline[10]["gap_sources"]["towers"] == 0
+    assert timeline[15]["gap_sources"]["towers"] == -500
+    assert timeline[25]["gap_sources"]["monsters"] == 850
+    for minute in (10, 15, 20, 25, 29):
+        point = timeline[minute]
+        assert sum(point["gap_sources"].values()) == point["g1"] - point["g2"]
+
+
 def test_top_income_adjustment_conserves_team_gold_and_support_share():
     players = [{"position": role, "cs": 100} for role in ("TOP", "JUNGLE", "MID", "ADC", "SUPPORT")]
     team_gold = [{"minute": 0, "g1": 2500}, {"minute": 25, "g1": 50000}]

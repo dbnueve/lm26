@@ -41,6 +41,7 @@ function SessionCard({ index, session, program, lineupCount, locked, onChange })
             const next = event.target.value;
             onChange({
               ...session, activity: next,
+              fearless: next === "scrims" && Boolean(session.fearless),
               opponent_name: next === "scrims" ? session.opponent_name : null,
               picks: next === "scrims" ? session.picks : {},
             });
@@ -57,6 +58,9 @@ function SessionCard({ index, session, program, lineupCount, locked, onChange })
       )}
       {session.activity === "scrims" && (
         <>
+          <label><input type="checkbox" checked={!!session.fearless} disabled={locked}
+            onChange={event => onChange({ ...session, fearless: event.target.checked })} />
+            BO5 Fearless · choix manuels en première manche</label>
           <p className="training-opponent">
             Adversaire <strong>{session.opponent_name || "Attribué automatiquement"}</strong>
           </p>
@@ -111,6 +115,9 @@ function SessionReport({ report }) {
         <div className="training-report-body">
           {report.opponent_name && (
             <>
+              {report.series && <><strong>BO5 Fearless · {report.series_score.join("–")}</strong>
+                {report.series.map((g, i) => <p key={i}>Manche {i+1} · {g.won ? "V" : "D"} · {g.lineup.map(p => p.champion).join(", ")}</p>)}
+                <strong>Détail de la première manche</strong></>}
               <p>{report.won ? "Victoire" : "Défaite"} · {report.duration} min · Éliminations {report.kills.join("–")} · Δ or à 15 min {report.gold_diff_15 == null ? "—" : signed(report.gold_diff_15)}</p>
               <p>Ganks réussis · Top {report.ganks.top} / Mid {report.ganks.mid} / Bot {report.ganks.bot}
                 {report.first_drake != null && ` · Premier dragon ${report.first_drake ? "sécurisé" : "perdu"}`}</p>
@@ -169,7 +176,7 @@ export default function TrainingPage({ userTeam }) {
       const { data } = await API_CLIENT.put("/training/program", {
         season: program.season, split: program.split, week: program.week,
         repeat: program.week === program.current_week && repeat,
-        sessions: sessions.map(({ activity, focus_lane, picks }) => ({ activity, focus_lane, picks })),
+        sessions: sessions.map(({ activity, focus_lane, picks, fearless }) => ({ activity, focus_lane, picks, fearless })),
       });
       setProgram(data);
       setSessions(data.sessions);

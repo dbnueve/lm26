@@ -4,6 +4,7 @@ from app_state import GAME_STATE
 DEFAULT_TACTICS = {
     "ahead": "secure",
     "behind": "defend",
+    "dragon": "balanced",
     "strong_side":    "bot",
     "game_timing":    "mid",
     "jungle_style":   "ganker",
@@ -79,10 +80,10 @@ def match_plans(sides):
     plans = []
     for team in sides:
         if team in (GAME_STATE.get("_mp_user_team_ids") or ()):
-            plans.append(GAME_STATE["teams"][team].get("match_plan_settings") or {})
+            plans.append({**DEFAULT_TACTICS, **(GAME_STATE["teams"][team].get("match_plan_settings") or {})})
             continue
         if team == GAME_STATE.get("user_team") and not GAME_STATE.get("_mp_user_team_ids"):
-            plans.append(GAME_STATE.get("tactics") or {})
+            plans.append({**DEFAULT_TACTICS, **(GAME_STATE.get("tactics") or {})})
             continue
         roster = GAME_STATE["teams"].get(team, {}).get("roster", ())
         starters = [GAME_STATE["players"][pid] for pid in roster if GAME_STATE["players"][pid].get("is_starter")]
@@ -94,6 +95,15 @@ def match_plans(sides):
                       "behind": "force" if skill("combat") > skill("vision") else "defend",
                       "game_timing": "early" if skill("lane") > skill("combat") else "late"})
     return plans
+
+
+def draft_plans(sides, draft, version):
+    plans = match_plans(sides)
+    if not draft:
+        return plans
+    return [{**plan, "version": version,
+             "picks": draft.get("picks" if side == GAME_STATE.get("user_team") else "enemy_picks") or []}
+            for side, plan in zip(sides, plans)]
 
 
 def evaluate_coherence(tactics: dict) -> dict:
