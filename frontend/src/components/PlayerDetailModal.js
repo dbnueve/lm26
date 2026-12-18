@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { ChartBar, Shield, Sword } from "@phosphor-icons/react";
-import { PlayerImagesContext, toFlag, formatMoney } from "../shared";
+import { API_CLIENT, PlayerImagesContext, toFlag, formatMoney } from "../shared";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 import PlayerAttributes from "./PlayerAttributes";
 import { ProfileHero, ProfileNav, ProfileTotals } from "./DetailProfile";
@@ -12,6 +12,17 @@ import { ProfileHero, ProfileNav, ProfileTotals } from "./DetailProfile";
 const PlayerDetailModal = ({ player, onClose, actions = null }) => {
   const playerImages = React.useContext(PlayerImagesContext);
   const [tab, setTab] = useState("overview");
+  const [scores, setScores] = useState(null);
+  const playerId = player?.id;
+  React.useEffect(() => {
+    if (!playerId || tab !== "champions") return;
+    let active = true;
+    setScores(null);
+    API_CLIENT.get(`/players/${encodeURIComponent(playerId)}/mastery`)
+      .then(({ data }) => { if (active) setScores({ playerId, data }); })
+      .catch(() => { if (active) setScores({ playerId, data: {} }); });
+    return () => { active = false; };
+  }, [playerId, tab]);
   if (!player) return null;
 
   const yearlyPool = Object.entries(player.champion_pool_year_stats ?? {});
@@ -232,6 +243,11 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                         </div>
                         <div style={{ padding: "8px 10px" }}>
                           <div style={{ fontWeight: 700, fontSize: 13 }}>{champ}</div>
+                          {scores?.playerId === playerId && scores?.data?.[champ] != null &&
+                            <div style={{ fontSize: 12, marginTop: 4, color: "var(--text-2)" }}
+                              title="Estimation au poste actuel selon les matchs connus à cette date et les scrims">
+                              Maîtrise · {scores.data[champ]}/100
+                            </div>}
                           <div style={{ fontSize: 11, color: rateColor, marginTop: 2 }}>{playRate}</div>
                           {showYearlyPool && (
                             <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>

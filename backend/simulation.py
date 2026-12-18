@@ -17,18 +17,49 @@ from match_structures import (
 LANE_BY_POSITION = {"TOP": "top", "MID": "mid", "ADC": "bot", "SUPPORT": "bot"}
 
 
-def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
+def resolve_late_game(powers, leader, gold, minute, plans, rng=random):
+    """Resolve map control, then each push. A lost push returns control to the defence."""
+    log = []
+    control = leader
+    lead = min(7, gold / 1200) * (1 if leader == 1 else -1)
+    for turn in range(12):
+        calls = []
+        pressure = []
+        for side, plan in enumerate(plans, 1):
+            ahead = side == control
+            call = plan.get("ahead", "secure") if ahead else plan.get("behind", "defend")
+            calls.append(call)
+            tempo = {"late": 2, "early": -1}.get(plan.get("game_timing"), 0)
+            risk = 6 if call in ("force", "accelerate") else 2
+            pressure.append(powers[side-1] + tempo + rng.gauss(0, risk))
+        delta = pressure[0] - pressure[1] + lead
+        if turn:
+            delta += (1 if control == 1 else -1) * (4 if calls[control-1] == "accelerate" else 2)
+        side = 1 if rng.random() < 1 / (1 + math.exp(-delta / 19)) else 2
+        finish = turn > 0 and (side == control or turn == 11)
+        log.append({"minute": minute, "team": side, "calls": calls,
+                    "action": "breakthrough" if finish else "defence" if turn else "control"})
+        if finish:
+            return side, minute + 1, log
+        control = side
+        lead = lead * .65 + (2 if side == 1 else -2)
+        minute += 1 if calls[side-1] == "accelerate" else 2
+
+
+def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None) -> dict:
     """Granular 3-phase simulation returning winner, duration, phases and events."""
     phases = []
     events = []
+    plans = plans or ({}, {})
 
     def win_prob(p1, p2, noise_scale=8):
         diff = p1 - p2 + random.gauss(0, noise_scale)
         return 1 / (1 + math.exp(-diff / 12))
 
     # ── EARLY GAME ──────────────────────────────────────────────────────────
-    early_p1 = team1_power * random.uniform(0.90, 1.10)
-    early_p2 = team2_power * random.uniform(0.90, 1.10)
+    early_p1, early_p2 = (power * random.uniform(.90, 1.10) +
+                          {"early": 2, "late": -1}.get(plan.get("game_timing"), 0)
+                          for power, plan in zip((team1_power, team2_power), plans))
     early_win = 1 if random.random() < win_prob(early_p1, early_p2, noise_scale=12) else 2
 
     gold_early = abs(early_p1 - early_p2) * random.uniform(60, 130)
@@ -60,6 +91,8 @@ def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
     else:
         mid_p1 = early_p1 + momentum - egpm_mod * 0.5 + random.gauss(0, 3)
         mid_p2 = early_p2 - momentum + egpm_mod + random.gauss(0, 3)
+    mid_p1, mid_p2 = (power + (2 if plan.get("game_timing") == "mid" else 0)
+                      for power, plan in zip((mid_p1, mid_p2), plans))
     mid_win = 1 if random.random() < win_prob(mid_p1, mid_p2, noise_scale=9) else 2
 
     rift_team = mid_win if random.random() < 0.65 else (3 - mid_win)
@@ -102,12 +135,11 @@ def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
     else:
         late_p1 += random.uniform(0, 5)
 
-    final_win = 1 if random.random() < win_prob(late_p1, late_p2, noise_scale=6) else 2
-
     same_phase_winner = (early_win == mid_win)
-    game_duration = random.randint(24, 34) if same_phase_winner else random.randint(30, 44)
-
-    baron_team = final_win if random.random() < 0.70 else (3 - final_win)
+    start = random.randint(23, 29) if same_phase_winner else random.randint(26, 39)
+    powers = (.55 * late_p1 + .45 * team1_power, .55 * late_p2 + .45 * team2_power)
+    final_win, game_duration, contests = resolve_late_game(powers, mid_win, gold_mid, start, plans)
+    baron_team = contests[0]["team"]
     # Eligibility still requires an actual soul and six minutes for the spawn.
     elder_team = final_win if game_duration >= 30 and random.random() < 0.80 else None
     loser = 3 - final_win
@@ -136,6 +168,7 @@ def simulate_match_phases(team1_power: float, team2_power: float) -> dict:
 
     phases.append({
         "name": "Late Game",
+        "contests": contests,
         "duration": f"25-{game_duration} min",
         "advantage": final_win,
         "gold_diff": int(gold_final),

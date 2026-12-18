@@ -170,7 +170,7 @@ def yearly_player_pool(name, team, position, year, *, at_position=False):
 
 
 @lru_cache(maxsize=16384)
-def observed_pool(name, team, position, patch, day):
+def dated_experience(name, team, position, patch, day):
     identities = _observations()[0].get(_key(name), {})
     cutoff = patch_number(patch)
     matches = _resolve_player_history(
@@ -178,20 +178,64 @@ def observed_pool(name, team, position, patch, day):
          for history in identities.values()), team, position,
     )
     if not matches:
-        return ()
+        return {}
     available = riot_catalogues()[f"16.{cutoff[1]}.1"]
     recent = (date.fromisoformat(day) - timedelta(days=120)).isoformat()
     counts = Counter()
-    career = Counter()
+    totals = defaultdict(Counter)
     for (played, _, _, role, champion), stats in matches.items():
         if champion not in available or role != position:
             continue
         count = stats["games"]
-        career[champion] += count
+        totals[champion].update(stats)
         if played >= recent:
             counts[champion] += count
+    return {champ: {**summary, "recent": counts[champ]} for champ, summary in champion_pool_summary(totals).items()}
+
+
+@lru_cache(maxsize=16384)
+def observed_pool(name, team, position, patch, day):
+    history = dated_experience(name, team, position, patch, day)
+    counts = {c: s["recent"] for c, s in history.items() if s["recent"]}
+    career = {c: s["games"] for c, s in history.items()}
     ranked = counts or career
     return tuple(sorted(ranked.items(), key=lambda item: (-item[1], item[0]))[:6])
+
+
+def experience_for(player, position):
+    context = player.get("champion_pool_context")
+    if not context or player.get("is_newgen"):
+        return {}
+    patch, day, club = context[:3]
+    return dated_experience(player.get("name"), club, position, patch, day)
+
+
+def mastery(player, position, champion, *, practice=True):
+    """Gameplay estimate. Never use the full-year player-card totals for draft decisions."""
+    data = experience_for(player, position).get(champion, {})
+    historical = data.get("games", 0)
+    recent = data.get("recent", 0)
+    annual = player.get("simulated_champion_season") or {}
+    current = annual if annual.get("year") == player.get("champion_pool_year") else {}
+    played = current.get("games_by_position", {}).get(position, {}).get(champion, 0)
+    stats = current.get("results_by_position", {}).get(position, {}).get(champion, {})
+    practice = player.get("scrim_champion_games", {}).get(position, {}).get(champion, 0) if practice else 0
+    weight = .35 * historical + .65 * recent + played
+    if not weight and not practice:
+        return None
+    results = stats.get("result_games", 0)
+    offset = ((data.get("winrate") or 0) / 100 - .5) * historical if data.get("winrate") is not None else 0
+    offset += stats.get("wins", 0) - .5 * results
+    score = 50 + 34 * weight / (weight + 7) + 18 * offset / (historical + results + 12)
+    return round(min(100, score + min(4, practice) * 4), 1)
+
+
+def mastery_table(player):
+    role = player["position"]
+    names = set(experience_for(player, role))
+    names.update(player.get("champion_pool_year_stats", {}))
+    names.update(player.get("scrim_champion_games", {}).get(role, {}))
+    return {name: score for name in sorted(names) if (score := mastery(player, role, name)) is not None}
 
 
 @lru_cache(maxsize=256)

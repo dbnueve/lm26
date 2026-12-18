@@ -383,6 +383,19 @@ DRAFT_SEQUENCE = [
 META_LOOKUP: dict = {}
 
 
+def _starter_map(team_id):
+    return {p["position"]: p for pid in GAME_STATE["teams"].get(team_id, {}).get("roster", [])
+            if (p := GAME_STATE["players"].get(pid)) and p.get("is_starter", True)}
+
+
+def _comfort(player, position, champion):
+    from champion_season import mastery
+    score = mastery(player, position, champion, practice=False)
+    base = max(0, score - 50) / 25 if score is not None else (.5 if champion in player.get("champion_pool", ()) else 0)
+    practiced = player.get("scrim_champion_games", {}).get(position, {}).get(champion, 0)
+    return base + min(4, practiced) * .25
+
+
 def _get_team_champ_pool(team_id: str) -> set:
     if not team_id:
         return set()
@@ -545,10 +558,7 @@ def calculate_draft_advantage(user_draft: dict, user_team_id: str, opponent_team
         player = starters_by_pos.get(pos)
         if player:
             champion = _pick_name(pick)
-            if champion in player.get("champion_pool", []):
-                advantage += 1.0
-            practiced = player.get("scrim_champion_games", {}).get(pos, {}).get(champion, 0)
-            advantage += min(4, practiced) * 0.25
+            advantage += _comfort(player, pos, champion)
 
     opponent_pool = _get_team_champ_pool(opponent_team_id)
     for ban_raw in (user_draft.get("bans", []) or []):
@@ -578,6 +588,7 @@ def ai_select_ban(draft: dict, get_meta_champions_fn) -> Optional[str]:
     opp_id = draft.get("user_team_id") or GAME_STATE.get("user_team")
     opp_pool = _get_team_champ_pool(opp_id) if opp_id else set()
     opp_pool_by_pos = _get_team_champ_pool_by_pos(opp_id) if opp_id else {}
+    opponents = _starter_map(opp_id)
 
     opp_filled_positions = {p.get("position") for p in draft["user_picks"] if p.get("position")}
     opp_needed_positions = set(_needed_positions(draft, "user"))
@@ -609,7 +620,7 @@ def ai_select_ban(draft: dict, get_meta_champions_fn) -> Optional[str]:
 
         if step <= 5:
             if name in opp_pool and champ_pos not in opp_filled_positions:
-                weight += 22
+                weight += 10 + 12 * _comfort(opponents.get(champ_pos, {}), champ_pos, name)
         else:
             traits = CHAMP_TRAITS.get(name, ("AD", 0, ()))
             if my_scalers >= 2 and "eg" in traits[2]:
@@ -636,6 +647,19 @@ def ai_select_ban(draft: dict, get_meta_champions_fn) -> Optional[str]:
     return top[0][0]
 
 
+def series_pick_score(player, pos, name, draft, unavailable):
+    comfort = _comfort(player, pos, name)
+    remaining = max(0, (draft.get("best_of") or 1) - draft.get("game_number", 1))
+    if not remaining or not player:
+        return 12 * comfort, False
+    pool = set(player.get("champion_pool", ())) - unavailable - {name}
+    alternatives = [_comfort(player, pos, other) for other in pool]
+    best_backup = max(alternatives, default=0)
+    # Reserve scarce comfort picks only when there is a credible alternative.
+    reserve = min(6, max(0, comfort - best_backup) * remaining * 2) if best_backup >= .35 else 0
+    return 12 * comfort - reserve, reserve > 0
+
+
 def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -> tuple:
     """Delta-Analyzer based pick selection."""
     fearless = set(draft.get("fearless_excluded", []))
@@ -644,7 +668,7 @@ def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -
     my_picks = draft["enemy_picks"]
     enemy_picks = draft["user_picks"]
     history = profile_for(draft, "enemy")
-    comfort = _get_team_champ_pool_by_pos(draft.get("enemy_team_id"))
+    starters = _starter_map(draft.get("enemy_team_id"))
 
     candidates = []
     for pos in needed_positions:
@@ -654,8 +678,7 @@ def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -
                 continue
             score = delta_analyzer(name, pos, my_picks, enemy_picks, needed_positions, step)
             score += history.bias(name, "pick", step + 1)
-            if name in comfort.get(pos, ()):
-                score += 12
+            score += series_pick_score(starters.get(pos, {}), pos, name, draft, unavailable)[0]
             candidates.append((name, pos, score))
 
     if not candidates:

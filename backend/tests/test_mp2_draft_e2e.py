@@ -170,6 +170,43 @@ def test_versus_draft_rejects_duplicate_champion(client):
     assert "déjà" in r.json()["detail"].lower() or "pris" in r.json()["detail"].lower()
 
 
+def test_three_connected_managers_and_reconnect(client):
+    from contextlib import ExitStack
+
+    ctx = _bootstrap_pvp_session(client)
+    sid, mid = ctx["sid"], ctx["match_id"]
+    session = sessions.get_session(sid)
+    third = client.post("/api/mp2/join", json={"code": session.code, "username": "cam"}).json()["token"]
+    club = next(t for t in session.state["teams"] if t not in session.players.values())
+    base = f"/api/mp2/{sid}"
+    assert client.post(base + "/team", json={"token": third, "team_id": club}).status_code == 200
+    tokens = [ctx["tok_a"], ctx["tok_b"], third]
+    with ExitStack() as stack:
+        sockets = []
+        for token in tokens:
+            ws = stack.enter_context(client.websocket_connect(f"/ws/mp2/{sid}?token={token}"))
+            assert ws.receive_json()["event"] == "hello"
+            sockets.append(ws)
+            for peer in sockets:
+                assert peer.receive_json()["event"] == "peer_joined"
+        def start(token):
+            return client.post(base + "/draft/start", json={"match_id": mid, "token": token})
+        assert start(tokens[0]).status_code == 200
+        for peer in sockets:
+            assert peer.receive_json()["event"] == "mp_draft_update"
+        assert start(third).status_code == 403
+        assert client.get(base + "/draft", params={"token": third}).json()["_mySide"] is None
+        champ = _pick_champion_for(session, 1)
+        assert client.post(base + "/draft/action", json={
+            "token": tokens[0], "action": "ban", "champion": champ}).status_code == 200
+        for peer in sockets:
+            assert peer.receive_json()["data"]["step"] == 1
+    with client.websocket_connect(f"/ws/mp2/{sid}?token={tokens[1]}") as returning:
+        assert returning.receive_json()["event"] == "hello"
+        resumed = start(tokens[1]).json()
+        assert resumed["_mySide"] == 2 and resumed["step"] == 1
+
+
 def test_versus_draft_websocket_broadcasts(client):
     """Each draft action fans out a `mp_draft_update` event to subscribers."""
     ctx = _bootstrap_pvp_session(client)

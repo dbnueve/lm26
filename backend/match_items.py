@@ -110,6 +110,53 @@ def _load_catalogue(filename: str) -> dict:
     return json.loads(Path(__file__).with_name(filename).read_text(encoding="utf-8"))
 
 
+@cache
+def catalogue_for(version):
+    base = _load_catalogue("item_purchase_profiles.json")
+    if not version:
+        return base
+    items = {}
+    for patch, changes in _load_catalogue("riot_item_changes.json").items():
+        for key, value in changes.items():
+            if value is None:
+                items.pop(key, None)
+            else:
+                items[key] = value
+        if patch == version:
+            break
+    else:
+        raise ValueError(f"Catalogue Riot absent pour {version}")
+    shop = {k: v for k, v in items.items() if v["purchasable"] and v["cost"] > 0}
+    # Do not let a recipe consume a transformation or an unavailable component.
+    while True:
+        invalid = [k for k, v in shop.items() if any(part not in shop for part in v["recipe"])]
+        if not invalid:
+            break
+        for key in invalid:
+            del shop[key]
+    return {**base, "riot_patch": version, "items": shop, "all_items": items,
+            "typical_seconds": {k: v for k, v in base["typical_seconds"].items() if k in shop}}
+
+
+def adapt_targets(targets, items, opponents):
+    """Keep the core build, bring forward a situational purchase already in the build."""
+    from draft_ai import CHAMP_TRAITS
+    traits = [CHAMP_TRAITS[p["champion"]] for p in opponents if p.get("champion") in CHAMP_TRAITS]
+    priority = set()
+    if sum("tank" in tags for _, _, tags in traits) >= 2:
+        priority.update(("Void Staff", "Black Cleaver", "Lord Dominik's Regards", "Blade of The Ruined King"))
+    if sum(kind == "AP" for kind, _, _ in traits) >= 3:
+        priority.update(("Spirit Visage", "Kaenic Rookern", "Maw of Malmortius", "Banshee's Veil"))
+    if sum(kind == "AD" for kind, _, _ in traits) >= 3:
+        priority.update(("Frozen Heart", "Randuin's Omen", "Zhonya's Hourglass", "Thornmail"))
+    slots = [i for i, key in enumerate(targets) if is_completed_item(items[key])]
+    if len(slots) > 2:
+        later = sorted((targets[i] for i in slots[1:]), key=lambda k: items[k]["name"] not in priority)
+        for i, key in zip(slots[1:], later):
+            targets[i] = key
+    return targets
+
+
 def _purchase_plan(profile: str, role: str, catalogue: dict) -> tuple[str | None, list]:
     builds = _load_catalogue("grid_item_builds.json")["builds"].get(profile, [])
     observed = catalogue["profiles"].get(profile, {}).get("purchases", [])
@@ -119,8 +166,10 @@ def _purchase_plan(profile: str, role: str, catalogue: dict) -> tuple[str | None
         return None, []
 
     opener = SUPPORT_STARTER if role == "SUPPORT" else catalogue["role_openers"].get(role)
-    if role != "SUPPORT" and observed and observed[0][0] <= 30:
+    if role != "SUPPORT" and observed and observed[0][0] <= 30 and observed[0][1] in items:
         opener = observed[0][1]
+    if opener not in items:
+        opener = None
     targets = list(dict.fromkeys(item for _, item in observed if item in reference and item != opener))
     observed_items = set(targets)
     def upgraded_boots(item: str) -> bool:
@@ -305,17 +354,18 @@ def attach_item_timelines(players: list, gold_timeline: list, gold_key: str,
     if not players or not gold_timeline:
         return
 
-    catalogue = _load_catalogue("item_purchase_profiles.json")
     team = 1 if gold_key == "g1" else 2
     allied_events = [event for event in events if event.get("team", team) == team]
     player_timelines = _allocate_player_gold(players, gold_timeline, gold_key, allied_events, opponents,
                                               role_weights=MATCH_INCOME_WEIGHTS)
     for player, player_gold in zip(players, player_timelines):
+        catalogue = catalogue_for(player.get("shop_version"))
         champion = unicodedata.normalize("NFKD", player.get("champion") or "").lower()
         champion = re.sub(r"[^a-z0-9]", "", champion)
         role = player.get("position")
         profile = f"{champion}|{role}"
         opener, targets = _purchase_plan(profile, role, catalogue)
+        adapt_targets(targets, catalogue["items"], opponents)
         visits = _shop_visits(role, team, events, gold_timeline[-1]["minute"] * 60) if opener or targets else []
         minimum_wallet = 500 if role == "SUPPORT" else 650
         inventory, balances = _play_purchase_plan(opener, targets, catalogue["items"], player_gold, visits,

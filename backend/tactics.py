@@ -2,6 +2,8 @@
 from app_state import GAME_STATE
 
 DEFAULT_TACTICS = {
+    "ahead": "secure",
+    "behind": "defend",
     "strong_side":    "bot",
     "game_timing":    "mid",
     "jungle_style":   "ganker",
@@ -61,12 +63,37 @@ COHERENCE_RULES = [
 
 
 def get_user_tactics() -> dict:
+    if GAME_STATE.get("_mp_user_team_ids") and GAME_STATE.get("user_team") in GAME_STATE["teams"]:
+        club = GAME_STATE["teams"][GAME_STATE["user_team"]]
+        return club.setdefault("match_plan_settings", {
+            **DEFAULT_TACTICS, "lanes": {k: dict(v) for k, v in DEFAULT_TACTICS["lanes"].items()}})
     if "tactics" not in GAME_STATE or not GAME_STATE["tactics"]:
         GAME_STATE["tactics"] = {
             **DEFAULT_TACTICS,
             "lanes": {k: {**v} for k, v in DEFAULT_TACTICS["lanes"].items()},
         }
     return GAME_STATE["tactics"]
+
+
+def match_plans(sides):
+    plans = []
+    for team in sides:
+        if team in (GAME_STATE.get("_mp_user_team_ids") or ()):
+            plans.append(GAME_STATE["teams"][team].get("match_plan_settings") or {})
+            continue
+        if team == GAME_STATE.get("user_team") and not GAME_STATE.get("_mp_user_team_ids"):
+            plans.append(GAME_STATE.get("tactics") or {})
+            continue
+        roster = GAME_STATE["teams"].get(team, {}).get("roster", ())
+        starters = [GAME_STATE["players"][pid] for pid in roster if GAME_STATE["players"][pid].get("is_starter")]
+        def skill(key):
+            values = [(p.get("attribute_profile") or {}).get("attributes", {}).get(key, {}).get("value", 75)
+                      for p in starters]
+            return sum(values) / len(values) if values else 75
+        plans.append({"ahead": "accelerate" if skill("aggression") > skill("survival") else "secure",
+                      "behind": "force" if skill("combat") > skill("vision") else "defend",
+                      "game_timing": "early" if skill("lane") > skill("combat") else "late"})
+    return plans
 
 
 def evaluate_coherence(tactics: dict) -> dict:

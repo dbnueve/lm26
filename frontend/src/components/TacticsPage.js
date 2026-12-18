@@ -297,6 +297,17 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
         </div>
       </Section>
 
+      {[
+        ["ahead", "En contrôle de la carte", [["secure", "Sécuriser la zone"], ["accelerate", "Accélérer le siège"]]],
+        ["behind", "Sous pression", [["defend", "Défendre la base"], ["force", "Forcer un combat"]]]
+      ].map(([field, title, choices]) => (
+        <Section key={field} icon={Sword} title={title}>
+          <div style={{ display: "flex", gap: 8 }}>
+            {choices.map(([value, label]) => <OptionCard key={value} label={label}
+              selected={(tactics?.[field] ?? choices[0][0]) === value} onClick={() => update({ [field]: value })} />)}
+          </div>
+        </Section>
+      ))}
       <Section icon={TreeStructure} title="Jungle Style">
         <div style={{ display: "flex", gap: 8 }}>
           {[{ id: "ganker", label: "Ganker" }, { id: "invader", label: "Invader" }, { id: "farmer", label: "Farmer" }, { id: "enabler", label: "Enabler" }].map(o => (

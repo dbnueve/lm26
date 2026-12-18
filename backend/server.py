@@ -7,9 +7,10 @@ import json
 import logging
 from champion_season import (
     POSITIONS, champion_pool_summary, observed_pool, patch_context, patch_number, professional_meta,
-    record_champion_game, riot_catalogues, yearly_player_pool,
+    record_champion_game, riot_catalogues, yearly_player_pool, mastery_table,
 )
 from pathlib import Path
+from career_development import practice_together, coordination, prospect_range, develop, honours, split_objective
 
 # Configure logging early so all modules benefit from the same format
 logging.basicConfig(
@@ -42,12 +43,13 @@ from draft_ai import (
     comp_score, delta_analyzer, calculate_draft_advantage,
     ai_select_ban as _ai_select_ban, ai_select_pick as _ai_select_pick,
     _get_team_champ_pool, _get_team_champ_pool_by_pos, _get_current_opponent_id,
+    _starter_map, series_pick_score,
     _needed_positions,
 )
 import draft_ai as _draft_ai_module
 from tactics import (
     DEFAULT_TACTICS, COHERENCE_RULES,
-    get_user_tactics, evaluate_coherence, calculate_tactics_modifier,
+    get_user_tactics, evaluate_coherence, calculate_tactics_modifier, match_plans,
 )
 from training import (
     apply_training_rating, TRAINING_CONFIG, execute_training_apply, execute_training_plan as _execute_training_plan,
@@ -265,6 +267,8 @@ def record_simulated_champion_game(player, season, stat, won, *, update_totals=T
     if champion and position:
         counts = by_position.setdefault(position, {})
         counts[champion] = counts.get(champion, 0) + 1
+        role_stats = annual.setdefault("results_by_position", {}).setdefault(position, {})
+        record_champion_game(role_stats, champion, won, stat.get("kills"), stat.get("deaths"), stat.get("assists"))
     _set_champion_signature(player, by_position.get(player.get("position"), {}))
 
 
@@ -319,7 +323,8 @@ def refresh_champion_pools(context=None):
     for group in ("players", "erl_players"):
         for player in (GAME_STATE.get(group) or {}).values():
             club = teams.get(player.get("team_id"), {}).get("name") or player.get("current_team")
-            pool_context = [context["patch"], context["patch_date"], club, player.get("position")]
+            source_club = player.get("source_team") or club
+            pool_context = [context["patch"], context["patch_date"], source_club, player.get("position"), 2]
             if season <= 2026:
                 player["champion_pool_year"] = season
                 player["champion_pool_year_stats"] = {} if player.get("is_newgen") else yearly_player_pool(
@@ -341,7 +346,7 @@ def refresh_champion_pools(context=None):
                 continue
             pool = ()
             if not player.get("is_newgen"):
-                pool = observed_pool(player.get("name"), club, player.get("position"),
+                pool = observed_pool(player.get("name"), source_club, player.get("position"),
                                      context["patch"], context["patch_date"])
             if pool:
                 player["champion_pool"] = [name for name, _ in pool]
@@ -1307,7 +1312,7 @@ def _refresh_player_ratings(force=False):
     if not GAME_STATE.get("initialized"):
         return
     season = GAME_STATE.get("season", 2026)
-    marker = [4, BASELINE_2026, season, GAME_STATE.get("current_split")]
+    marker = [5, BASELINE_2026, season, GAME_STATE.get("current_split")]
     if season > 2026:
         marker += [GAME_STATE.get("total_games_played"),
                    sum(len(match.get("games") or ()) for _, match in international_series(GAME_STATE))]
@@ -1724,10 +1729,11 @@ def calculate_team_power(team_id: str, draft_advantage: float = 0, apply_tactics
     elo_mod = elo_power_modifier(team_elo, league_avg)
 
     tactics_mod = 0.0
-    if apply_tactics and GAME_STATE.get("tactics"):
-        tactics_mod = calculate_tactics_modifier(GAME_STATE["tactics"])
+    if apply_tactics:
+        tactics_mod = calculate_tactics_modifier(match_plans((team_id,))[0])
 
-    power = base + draft_advantage + elo_mod + tactics_mod
+    lineup = {role: player["id"] for role, player in starters_by_pos.items() if player.get("id")}
+    power = base + draft_advantage + elo_mod + tactics_mod + coordination(team, lineup)
 
     return max(30, min(100, power))
 
@@ -1891,6 +1897,8 @@ def apply_match_result_updates(
     """
     winner_team = GAME_STATE["teams"].get(winner_id, {})
     loser_team  = GAME_STATE["teams"].get(loser_id,  {})
+    for club, rows in ((winner_team, winner_stats), (loser_team, loser_stats)):
+        practice_together(club, {row["position"]: row.get("player_id") for row in rows if row.get("position")})
 
     # Extract match quality signals for K-factor
     phases     = match_result.get("phases", [])
@@ -1986,6 +1994,7 @@ def generate_player_stats(
     player_ids = preferred_lineup(roster, players)
     for row in stats:
         row["player_id"] = player_ids.get(row["position"])
+        row["shop_version"] = context["dd_version"]
     return stats
 
 
@@ -2282,7 +2291,8 @@ async def get_player(player_id: str):
     if player_id not in GAME_STATE["players"]:
         raise HTTPException(status_code=404, detail="Player not found")
     refresh_champion_pools()
-    return GAME_STATE["players"][player_id]
+    player = GAME_STATE["players"][player_id]
+    return {**player, "champion_mastery": mastery_table(player)}
 
 
 @api_router.get("/players/{player_id}/attributes")
@@ -2291,6 +2301,15 @@ def get_player_attributes(player_id: str):
     if player is None:
         raise HTTPException(404, "Joueur introuvable")
     return player.get("attribute_profile")
+
+
+@api_router.get("/players/{player_id}/mastery")
+def get_mastery(player_id: str):
+    player = GAME_STATE.get("players", {}).get(player_id) or GAME_STATE.get("erl_players", {}).get(player_id)
+    if not player:
+        raise HTTPException(404, "Joueur introuvable")
+    refresh_champion_pools()
+    return mastery_table(player)
 
 @api_router.get("/scouting/erl")
 async def get_erl_players():
@@ -2347,6 +2366,9 @@ async def get_all_scouting_players(summary: bool = False, player_id: str | None 
                     "rating_raw", "opponent_games", "opponent_adjustment")}
         else:
             row = dict(p)
+        weeks = buyer.get("observations", {}).get(p["id"], 0)
+        row["potential_range"] = prospect_range(p, weeks)
+        row["observed_weeks"] = weeks
         players.append({**row, "international": scout_for != active_league, "cost_multiplier": cost_multiplier,
                         **public_nationality(p),
                         "scouting_evidence": evidence(p),
@@ -2355,7 +2377,7 @@ async def get_all_scouting_players(summary: bool = False, player_id: str | None 
 
 
 @api_router.get("/scouting/replacements")
-def get_replacement_profiles(position: str, mode: Literal["similar", "gap"] = "similar"):
+def get_replacement_profiles(position: str, mode: Literal["similar", "gap", "lane", "teamfight", "vision", "flex"] = "similar"):
     buyer = GAME_STATE.get("teams", {}).get(GAME_STATE.get("user_team"), {})
     players = GAME_STATE.get("players", {})
     lineup = preferred_lineup(buyer.get("roster", ()), players)
@@ -2403,6 +2425,8 @@ async def scout_player_report(player_id: str):
     if not team or not player or player not in _available_scouting_pool(team):
         raise HTTPException(404, "Prospect introuvable pour votre équipe.")
     quote = _scouting_quote(player, team, GAME_STATE.get("league", "LEC"))
+    weeks = team.setdefault("observations", {}).setdefault(player_id, 0)
+    low, high = prospect_range(player, weeks)
     roster = [GAME_STATE["players"].get(pid) for pid in team.get("roster", [])]
     starter = next((p for p in roster if p and p.get("is_starter")
                     and p.get("position") == player["position"]), None)
@@ -2412,7 +2436,7 @@ async def scout_player_report(player_id: str):
         comparison = f"Titulaire actuel : {starter['name']} ({starter['rating']}). Écart de note : {delta:+d}."
     lines = [
         f"{player['name']} · {player['position']} · {player.get('current_team') or player.get('league') or 'Équipe inconnue'}",
-        f"Note de jeu : {player['rating']} · Potentiel : {player.get('potential', 'inconnu')}",
+        f"Note de jeu {player['rating']} · Potentiel estimé {low}–{high} · Observation {weeks}/3 semaines",
         comparison,
         f"Indemnité : {quote['asking_price']:,} € · Salaire annuel : {quote['asking_salary']:,} €",
         f"Contrat de 2 ans : {quote['contract_total']:,} € au total.",
@@ -2470,6 +2494,10 @@ async def sign_erl_player(request: SignERLPlayerRequest):
     
     user_team["roster"].append(player["id"])
     record_transfer(user_team, player["name"], -transfer_fee)
+    GAME_STATE.setdefault("mercato_recap", []).append({
+        "player": player["name"], "position": player["position"], "rating": player["rating"],
+        "amount": transfer_fee, "salary": player["salary"], "buyer": player["team_id"], "seller": "ERL",
+    })
     save_state()
     return {
         "success": True,
@@ -3116,7 +3144,7 @@ async def play_playoffs_game(request: PlayoffsGameRequest):
             advantage = calculate_draft_advantage(view, team, sides[1-i])
         powers.append(calculate_team_power(team, advantage, apply_tactics=own and not versus))
     t1p, t2p = powers
-    result = simulate_match_phases(t1p, t2p)
+    result = simulate_match_phases(t1p, t2p, plans=match_plans(sides))
     k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
 
     # Extract user draft picks for their side; AI side excludes fearless champs
@@ -3229,7 +3257,7 @@ async def simulate_playoffs_match(request: PlayoffsGameRequest):
 
         t1p = calculate_team_power(match["team1"])
         t2p = calculate_team_power(match["team2"])
-        result = simulate_match_phases(t1p, t2p)
+        result = simulate_match_phases(t1p, t2p, plans=match_plans((match["team1"], match["team2"])))
         k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
         # Generate bans first so picked champions never overlap with banned ones
         game_bans = generate_auto_bans()
@@ -3295,6 +3323,29 @@ def _close_week(week):
     if any(m["week"] <= week for m in pending):
         return
     GAME_STATE["current_week"] = week + 1
+    for club in GAME_STATE["teams"].values():
+        for player in _market_roster(club):
+            if player.get("promised_role") != "starter":
+                continue
+            missed = 0 if player.get("is_starter") else player.get("bench_weeks", 0) + 1
+            player["bench_weeks"] = missed
+            if missed == 2:
+                player["moral"] = max(0, player.get("moral", 75) - 5)
+                _add_inbox_message("board", player["name"], "Temps de jeu",
+                                   "J’ai signé pour être titulaire et cela fait deux semaines que je suis remplaçant.",
+                                   recipient=club["id"])
+        observations = club.get("observations", {})
+        for pid, weeks in list(observations.items()):
+            prospect = GAME_STATE["erl_players"].get(pid)
+            if not prospect:
+                del observations[pid]
+            elif weeks < 3:
+                observations[pid] += 1
+                if weeks == 2:
+                    low, high = prospect_range(prospect, 3)
+                    _add_inbox_message("scouting_report", "Recrutement", f"Observation terminée · {prospect['name']}",
+                                       f"Après trois semaines, potentiel estimé entre {low} et {high} au poste {prospect['position']}.",
+                                       recipient=club["id"])
     reset_weekly_training_flags()
     _process_weekly_finances()
     _simulate_intl_week(week)
@@ -3325,7 +3376,7 @@ async def simulate_full_season():
         _prepare_match_training(match, context)
         t1p = calculate_team_power(match["team1"])
         t2p = calculate_team_power(match["team2"])
-        result = simulate_match_phases(t1p, t2p)
+        result = simulate_match_phases(t1p, t2p, plans=match_plans((match["team1"], match["team2"])))
         k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
         match["played"] = True
         match["score1"] = 1 if result["winner"] == 1 else 0
@@ -3424,7 +3475,7 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
                                        team2_adv,
                                        apply_tactics=match["team2"] == user_team or match["team2"] in mp_humans)
 
-    result = simulate_match_phases(team1_power, team2_power)
+    result = simulate_match_phases(team1_power, team2_power, plans=match_plans((match["team1"], match["team2"])))
 
     match["played"] = True
     match["score1"] = 1 if result["winner"] == 1 else 0
@@ -3529,7 +3580,7 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
         _prepare_match_training(other_match, context)
         t1_power = calculate_team_power(other_match["team1"])
         t2_power = calculate_team_power(other_match["team2"])
-        other_result = simulate_match_phases(t1_power, t2_power)
+        other_result = simulate_match_phases(t1_power, t2_power, plans=match_plans((other_match["team1"], other_match["team2"])))
         other_match["played"] = True
         other_match["score1"] = 1 if other_result["winner"] == 1 else 0
         other_match["score2"] = 1 if other_result["winner"] == 2 else 0
@@ -3590,7 +3641,7 @@ async def simulate_week():
         _prepare_match_training(match, patch_context(GAME_STATE, week=match["week"]))
         team1_power = calculate_team_power(match["team1"])
         team2_power = calculate_team_power(match["team2"])
-        result = simulate_match_phases(team1_power, team2_power)
+        result = simulate_match_phases(team1_power, team2_power, plans=match_plans((match["team1"], match["team2"])))
         
         match["played"] = True
         match["score1"] = 1 if result["winner"] == 1 else 0
@@ -3810,6 +3861,8 @@ def _execute_transfer(player: dict, buyer_team_id: str, offered_amount: int,
     player["contract_source"] = "simulation"
     player["market_signed_window"] = _market_window()
     player["is_starter"] = roster_role == "starter"
+    player["promised_role"] = roster_role
+    player["bench_weeks"] = 0
     player["transfer_listed"] = False
     player.pop("transfer_asking_price", None)
     player.pop("market_proposed_to", None)
@@ -4469,6 +4522,7 @@ def _compute_draft_suggestions(
     # pick
     candidates = []
     own_pool = _get_team_champ_pool_by_pos(draft.get("user_team_id") or GAME_STATE.get("user_team"))
+    starters = _starter_map(draft.get("user_team_id") or GAME_STATE.get("user_team"))
     for pos in needed:
         for champ in get_meta_champions(context, league).get(pos, []):
             name = champ["name"]
@@ -4477,13 +4531,14 @@ def _compute_draft_suggestions(
             score      = delta_analyzer(name, pos, my_picks, enemy_picks, needed, step)
             score += history.bias(name, "pick", step + 1)
             in_player_pool = name in own_pool.get(pos, ())
-            if in_player_pool:
-                score += 12
+            bonus, scarce = series_pick_score(starters.get(pos, {}), pos, name, draft, unavailable)
+            score += bonus
             comp_gain  = comp_score(my_picks + [{"champion": name, "position": pos}]) - comp_score(my_picks)
             countered  = COUNTER_MAP.get(name, set()) & {p.get("champion","") for p in enemy_picks if isinstance(p, dict)}
             tier       = META_LOOKUP.get(name, {}).get("tier", "C")
             parts      = []
             if in_player_pool: parts.append(f"Pool du titulaire {pos}")
+            if scarce: parts.append("À envisager aussi pour la suite du BO")
             if tier == "S":      parts.append("S-tier")
             if countered:        parts.append(f"Counter {', '.join(countered)}")
             if comp_gain > 6:    parts.append("Renforce la compo")
@@ -4712,6 +4767,8 @@ async def draft_start(body: DraftStartRequest = DraftStartRequest()):
         "user_picked_champions": [],
         "enemy_picked_champions": [],
         "fearless_excluded": fearless,
+        "best_of": (match or {}).get("best_of", 1),
+        "game_number": len((match or {}).get("games") or []) + 1,
         **context,
     }
     _run_enemy_draft_turns(draft)
@@ -5582,6 +5639,8 @@ def _generate_youth_scouting_report(week: int):
 def _generate_transfer_recap_message():
     """Build an inbox message summarising all mercato transfers (user + AI)."""
     recap = GAME_STATE.pop("mercato_recap", [])
+    GAME_STATE["split_moves"] = [{**move, "destination": GAME_STATE["teams"].get(
+        move.get("buyer"), {}).get("abbr", move.get("buyer"))} for move in recap]
     user_id   = GAME_STATE.get("user_team")
     user_abbr = GAME_STATE["teams"].get(user_id, {}).get("abbr", "Vous")
     split_label = (
@@ -5693,6 +5752,11 @@ async def start_season():
     for offer in list(GAME_STATE.get("pending_negotiations", ())):
         _remove_pending(offer["id"], "expired")
     transfers = simulate_offseason_transfers()
+    for tid in human_ids:
+        club = GAME_STATE["teams"][tid]
+        club["target_rank"] = split_objective(GAME_STATE["teams"], tid)
+        _add_inbox_message("board", "Direction", "Objectif du split",
+                           f"Terminer la saison régulière dans le top {club['target_rank']}.", recipient=tid)
 
     # Generate transfer recap inbox message (user + AI moves)
     _generate_transfer_recap_message()
@@ -5751,6 +5815,8 @@ async def advance_to_next_split(change_team: bool = False):
         "champion": champion_name,
         "is_champion": champion_id == user_team_id,
         "playoffs_result": _get_user_playoffs_result(user_team_id),
+        "target_rank": user_team.get("target_rank"),
+        "moves": GAME_STATE.pop("split_moves", []),
         "budget": user_team.get("budget", 0),
         "prestige": user_team.get("prestige", 0),
         "champion_stats": dict(GAME_STATE.get("champion_stats", {})),
@@ -5760,6 +5826,12 @@ async def advance_to_next_split(change_team: bool = False):
         "elo_snapshot": user_team.get("elo", initial_elo(user_team.get("rating", 80))),
     }
     GAME_STATE["history"].append(history_entry)
+    for rank, club in enumerate(ranked_teams(GAME_STATE), 1):
+        target = club.pop("target_rank", None)
+        if target:
+            _add_inbox_message("board", "Direction", "Objectif atteint" if rank <= target else "Objectif manqué",
+                               f"Classement final {rank} sur {len(GAME_STATE['teams'])} · objectif top {target}.",
+                               recipient=club["id"])
     
     # 2 — Determine next split metadata
     active_league = GAME_STATE.get("league", "LEC")
@@ -5832,7 +5904,11 @@ async def advance_to_next_split(change_team: bool = False):
                 if player.get("age") is not None:
                     player["age"] = round(player["age"] + 0.5, 1)
                 if new_year:
+                    develop(player)
                     player["contract_years"] = max(0, player.get("contract_years", 1) - 1)
+                for practiced in player.get("scrim_champion_games", {}).values():
+                    for champion in list(practiced):
+                        practiced[champion] = max(0, min(4, practiced[champion]) - 1)
                 player["last_split_perf"] = player.get("avg_perf")
                 player.update(avg_perf=None, perf_history=[])
                 for key in list(player):
@@ -6401,6 +6477,12 @@ async def update_tactics(body: dict):
     tactics = get_user_tactics()
 
     # Top-level fields
+    for key, options in (("ahead", ("secure", "accelerate")), ("behind", ("defend", "force"))):
+        if key in body and body[key] not in options:
+            raise HTTPException(422, "Consigne de fin de partie invalide")
+    for key in ("ahead", "behind"):
+        if key in body:
+            tactics[key] = body[key]
     for key in ("strong_side", "game_timing", "jungle_style", "jungle_pathing"):
         if key in body:
             tactics[key] = body[key]
@@ -6476,6 +6558,8 @@ async def get_career_elo_history():
 
     return {
         "history": history,
+        "honours": honours(GAME_STATE, user_team_id),
+        "target_rank": user_team.get("target_rank"),
         "current_team": {
             "id": user_team_id,
             "name": user_team.get("name", ""),
@@ -7203,6 +7287,8 @@ async def mp2_draft_start(sid: str, body: _Mp2DraftStartBody):
         sess.mp_draft is not None
         and sess.mp_draft.get("match_id") == body.match_id
     ):
+        if body.token not in sess.mp_draft["side"]:
+            raise HTTPException(403, "Vous ne participez pas à cette draft")
         return _mp_draft_public(sess, body.token)
 
     match = _mp_draft_find_match(sess.state, body.match_id)

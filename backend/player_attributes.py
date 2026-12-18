@@ -15,14 +15,15 @@ BASELINE_2026 = "2027-01-01"  # Exclusive cut-off for the historical season used
 INTERNATIONAL = {"MSI", "WLDs", "FST", "EWC", "EM", "WLRQ", "WSCI"}
 FIELDS = ("kills", "deaths", "assists", "teamkills", "damagetochampions", "totalgold",
           "total cs", "golddiffat15", "xpdiffat15", "csdiffat15", "wardsplaced", "wardskilled",
-          "firstbloodkill", "firstbloodassist", "gamelength")
+          "firstbloodkill", "firstbloodassist", "gamelength", "golddiffat10", "xpdiffat10",
+          "csdiffat10", "killsat15", "assistsat15", "opp_killsat15", "opp_assistsat15", "teamdeaths")
 ATTRIBUTES = {
-    "combat": {"participation": .45, "damage": .55},
+    "combat": {"participation": .35, "damage": .45, "ka15": .20},
     "farm": {"cs": 1},
-    "lane": {"gold15": .5, "xp15": .3, "cs15": .2},
+    "lane": {"gold15": .30, "xp15": .18, "cs15": .12, "gold10": .20, "xp10": .12, "cs10": .08},
     "vision": {"wards": .65, "clears": .35, "vision_score": 1},
     "aggression": {"first": .55, "kills": .45},
-    "survival": {"deaths": 1},
+    "survival": {"deaths": .75, "death_share": .25},
     "consistency": {},
     "versatility": {},
 }
@@ -46,12 +47,16 @@ def ratio(a, b):
 
 
 def metrics(row, team):
-    k, d, a, tk, damage, gold, cs, gd, xp, cd, wards, clears, fb, fa, length = row
+    k, d, a, tk, damage, gold, cs, gd, xp, cd, wards, clears, fb, fa, length = row[:15]
+    g10, x10, c10, k15, a15, ok15, oa15, td = row[15:]
     damage_share, gold_share = ratio(damage, team[4]), ratio(gold, team[5])
     return {
         "participation": ratio(k + a, tk) if k is not None and a is not None else None,
         "damage": damage_share - gold_share if damage_share is not None and gold_share is not None else None,
         "cs": ratio(cs, length), "gold15": gd, "xp15": xp, "cs15": cd,
+        "gold10": g10, "xp10": x10, "cs10": c10,
+        "ka15": k15 + a15 - ok15 - oa15 if None not in (k15, a15, ok15, oa15) else None,
+        "death_share": -d / td if td and d is not None else None,
         "wards": ratio(wards, length), "clears": ratio(clears, length),
         "first": float(bool(fb or fa)) if fb is not None and fa is not None else None,
         "kills": ratio(k, length), "deaths": -d / length if d is not None and length else None,
@@ -128,6 +133,7 @@ def observations():
                 day, league, patch, champion, anchor, identity, values = entry
                 observed = metrics(values, team)
                 observed["_opponent_elo"] = strengths.get(gid, {}).get(side)
+                observed["_own_elo"] = strengths.get(gid, {}).get("red" if side == "blue" else "blue")
                 samples.append((day, league, patch, champion, anchor, identity, observed))
     return sorted(samples, key=lambda row: row[0])
 
@@ -148,7 +154,7 @@ def _profiles(observed_rows, source, as_of):
         if values.get("_opponent_elo") is not None:
             reference_opponents.append(values["_opponent_elo"])
         for metric, value in values.items():
-            if value is not None and metric != "_opponent_elo":
+            if value is not None and not metric.startswith("_"):
                 for key in keys:
                     groups[key, metric].append(value)
     norms = {}
@@ -164,7 +170,7 @@ def _profiles(observed_rows, source, as_of):
         anchors[anchor].add(key)
         scores = {}
         for metric, value in values.items():
-            if value is None or metric == "_opponent_elo":
+            if value is None or metric.startswith("_"):
                 continue
             for context in keys:
                 norm = norms.get((context, metric))
@@ -172,14 +178,14 @@ def _profiles(observed_rows, source, as_of):
                     scores[metric] = max(-3, min(3, (value - norm[0]) / norm[1]))
                     break
         if scores:
-            players[key].append((champion, scores, values.get("_opponent_elo")))
+            players[key].append((champion, scores, values.get("_opponent_elo"), values.get("_own_elo")))
     profiles = {}
     opposition_average = mean(reference_opponents) if reference_opponents else 0
     for key, games in players.items():
         if len(games) < 5:
             continue
         measured = defaultdict(list)
-        for _, scores, _ in games:
+        for _, scores, _, _ in games:
             per_game = []
             for name, mix in ATTRIBUTES.items():
                 present = [(scores[m], w) for m, w in mix.items() if m in scores]
@@ -189,7 +195,7 @@ def _profiles(observed_rows, source, as_of):
                     per_game.append(value)
             if len(per_game) >= 3:
                 measured["consistency"].append(mean(per_game))
-        counts = Counter(champion for champion, _, _ in games if champion)
+        counts = Counter(champion for champion, *_ in games if champion)
         attrs = {name: {"value": _note(mean(values), len(values)), "games": len(values)}
                  for name, values in measured.items() if name != "consistency" and len(values) >= 5}
         stability = measured["consistency"]
@@ -202,13 +208,18 @@ def _profiles(observed_rows, source, as_of):
         covered = [(attrs[name]["value"], w) for name, w in zip(ATTRIBUTES, weights) if name in attrs and w]
         if len(covered) >= 3:
             avg = sum(value * w for value, w in covered) / sum(w for _, w in covered)
-            opponents = [elo for _, _, elo in games if elo is not None]
+            opponents = [elo for _, _, elo, _ in games if elo is not None]
+            own = [elo for _, _, _, elo in games if elo is not None]
             # Xenesis expresses difficulty in rating units using κ=800 as a fallback.
             # Use LM26's 16-point scale, with the same small-sample shrinkage as the skill scores.
             adjustment = ((mean(opponents) - opposition_average) * 16 / 800
                           * len(opponents) / (len(opponents) + 8)) if opponents else 0
+            # A team's pre-match strength is a partial proxy for help from teammates.
+            # Limit its weight because the player also contributed to that Elo.
+            context = max(-2, min(2, (opposition_average - mean(own)) / 160)) if own else 0
             rating = max(1, min(100, round(avg + adjustment)))
             profiles[key] = {"attributes": attrs, "rating": rating, "rating_raw": round(avg),
+                             "team_context": round(context, 2),
                              "opponent_adjustment": rating - round(avg), "opponent_games": len(opponents),
                              "opponent_elo": round(1500 + mean(opponents)) if opponents else None, "games": len(games),
                              "as_of": as_of, "source": source, "position": key[1]}
@@ -231,11 +242,12 @@ def career_profile(profile, reference):
     adj = profile["opponent_adjustment"]
     games = profile["games"]
     confidence = games / (games + 25)
-    change = round(max(-10, min(10, (performance - 72) * confidence)))
+    change = round(max(-10, min(10, (performance - 72 + profile.get("team_context", 0)) * confidence)))
     opposition = round(max(-5, min(5, adj * confidence)))
     raw = max(1, min(100, reference + change))
     rating = max(1, min(100, raw + opposition))
     return {**profile, "rating_reference": reference, "rating_performance": performance,
+            "sample_weight": round(100 * confidence),
             "performance_adjustment": raw - reference, "rating_raw": raw,
             "opponent_adjustment": rating - raw, "rating": rating}
 
@@ -280,6 +292,7 @@ def simulated_profiles(state):
                 "kills": ratio(line["kills"], duration),
                 "deaths": -line["deaths"] / duration if line["deaths"] is not None and duration else None,
                 "_opponent_elo": strengths.get(gid, {}).get(side),
+                "_own_elo": strengths.get(gid, {}).get("red" if side == "blue" else "blue"),
             }
             anchor = (line["player"].casefold(), (line["team"] or "").casefold(), lane["role"])
             rows.append((lane["league"], lane["patch"], line["champion"], anchor,
@@ -322,6 +335,12 @@ def shortlist(players, incumbent, as_of, mode, base=None):
             weights = {k: max(0, 78 - a[k]["value"]) for k in shared}
             total = sum(weights.values())
             score = sum(differences[k] * weights[k] for k in shared) / total if total else profile["rating"] - base["rating"]
+        elif mode in ("lane", "teamfight", "vision", "flex"):
+            focus = {"lane": ("lane", "farm"), "teamfight": ("combat", "survival"),
+                     "vision": ("vision", "survival"), "flex": ("versatility", "consistency")}[mode]
+            if not set(focus).issubset(b):
+                continue
+            score = mean(b[name]["value"] for name in focus)
         else:
             score = -sqrt(mean(v * v for v in differences.values()))
         results.append((score, player, profile, differences))

@@ -5,6 +5,7 @@ import {
   CheckCircle, XCircle, ChartBar, TrendUp, TrendDown,
 } from "@phosphor-icons/react";
 import TeamLogo from "./TeamLogo";
+import CareerArchive from "./CareerArchive";
 import { API_CLIENT } from "../shared";
 
 /* ─── Tokens locaux (cohérent design system esports) ─────────── */
@@ -624,6 +625,8 @@ const HistoryPage = ({ userTeam, showToast }) => {
           Évolution ELO · Splits · Duels
         </p>
       </header>
+      {eloHistory?.target_rank && <p>Objectif de la direction · Top {eloHistory.target_rank} en saison régulière</p>}
+      {eloHistory?.honours && <CareerArchive archive={eloHistory.honours} />}
 
       {/* ─── Hero stats (toujours visibles) ─────────────────────── */}
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>

@@ -329,6 +329,10 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
         <select value={replacementMode} onChange={event => setReplacementMode(event.target.value)}>
           <option value="">Tous les prospects</option><option value="similar">Profil similaire</option>
           <option value="gap">Combler les points faibles du titulaire</option>
+          <option value="lane">Domination en lane et farm</option>
+          <option value="teamfight">Combat et survie</option>
+          <option value="vision">Vision et survie</option>
+          <option value="flex">Polyvalence et régularité</option>
         </select>
       </label>
       {replacementMode && <p role="status" style={{ marginBottom: 10 }}>
@@ -419,7 +423,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 {player.rating}
               </span>
               <span className="font-stats" style={{ fontWeight: 700, color: getPotentialColor(player.potential) }}>
-                {player.potential}{player.potential >= 90 && <Star size={12} weight="fill" style={{ marginLeft: 4 }} />}
+                {player.potential_range?.join("–") ?? player.potential}
               </span>
               <span style={{ fontSize: 11 }}>
                 <span style={{ color: leagueColor, fontWeight: 700, fontSize: 10 }}>{player.scouting_for}</span>
@@ -458,8 +462,9 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                   )}
                   <section aria-label="Comparaison avec le titulaire">
                     <strong>{starter ? `Face à ${starter.name} (${starter.rating})` : "Aucun titulaire à ce poste"}</strong>
-                    <p>Note de jeu {sp.rating} · Potentiel {sp.potential ?? "inconnu"}
+                    <p>Note de jeu {sp.rating} · Potentiel estimé {sp.potential_range?.join("–") ?? "inconnu"}
                       {delta !== null && ` · Écart ${delta >= 0 ? "+" : ""}${delta}`}</p>
+                    <p>Observation · {sp.observed_weeks || 0}/3 semaines. Demander un rapport lance le suivi.</p>
                     {sp.attribute_profile && <p>Note calculée sur {sp.attribute_profile.games} parties · {sp.attribute_profile.source}</p>}
                   </section>
                   <p>{SOURCE_LABELS[evidence.source]}

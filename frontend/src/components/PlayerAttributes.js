@@ -4,7 +4,7 @@ import "./AnalysisProfiles.css";
 export const ATTRIBUTE_LABELS = { combat: "Combat", farm: "Farm et économie", lane: "Phase de lane",
   vision: "Vision", aggression: "Agressivité", survival: "Survie", consistency: "Régularité", versatility: "Polyvalence" };
 const descriptions = { combat: "Participation aux éliminations et part des dégâts rapportée à la part d’or", farm: "Sbires et monstres par minute",
-  lane: "Écarts d’or, d’expérience et de farm à 15 minutes", vision: "Balises posées et détruites par minute",
+  lane: "Écarts d’or, d’expérience et de farm à 10 et 15 minutes selon disponibilité", vision: "Balises ou score de vision par minute",
   aggression: "Éliminations et participation au premier sang", survival: "Fréquence des morts",
   consistency: "Variation des performances d’une partie à l’autre", versatility: "Diversité des champions effectivement joués au poste" };
 
@@ -17,6 +17,7 @@ export default function PlayerAttributes({ player }) {
       <p>{profile.games} parties · {profile.source}{profile.as_of ? " · Référence 2026" : " · Saison simulée"}</p>
       {player.training_progress > 0 && <p>Entraînement · {player.training_progress.toFixed(1)} points cumulés · +{player.training_bonus || 0} sur la note globale</p>}
       {(profile.rating_reference != null || profile.opponent_games > 0) && <div className="profile-rating-breakdown">
+        {profile.sample_weight != null && <span title="Poids appliqué à la correction de performance selon le nombre de parties">Poids de l’échantillon <strong>{profile.sample_weight} %</strong></span>}
         {profile.rating_reference != null && <span>Référence de carrière <strong>{profile.rating_reference}</strong></span>}
         {profile.performance_adjustment != null && <span>Performances <strong>{profile.performance_adjustment > 0 ? "+" : ""}{profile.performance_adjustment}</strong></span>}
         {profile.opponent_games > 0 && <>

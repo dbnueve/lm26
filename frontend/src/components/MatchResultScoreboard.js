@@ -7,6 +7,7 @@ import TeamLogo from "./TeamLogo";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 import { calcNote } from "./timelineHelpers";
 import MatchItemSlots from "./MatchItemSlots";
+import MatchReview from "./MatchReview";
 
 /* ─── Tokens locaux (cohérent design system esports) ─────────── */
 const FONT_HEADING = "'Russo One', 'Chakra Petch', system-ui, sans-serif";
@@ -799,6 +800,7 @@ export default function MatchResultScoreboard({ matchResult, userTeam, opponentT
       </div>
 
       {/* ─── Gold Timeline Graph ───────────────────────────────── */}
+      <MatchReview details={matchResult.match_details} blue={isTeam1} team={userTeam.abbr} />
       {goldTimeline.length > 1 && (
         <GoldDiffChart goldTimeline={goldTimeline} duration={dur} />
       )}

@@ -4,6 +4,7 @@ from collections import Counter
 from app_state import GAME_STATE
 from finances import record_training_expense
 from simulation import preferred_lineup
+from career_development import practice_together
 
 TRAINING_CONFIG = {
     "scrims": {
@@ -209,6 +210,9 @@ def prepare_training_for_week(team, week, available_champions, simulate_scrim):
                 report.update(simulate_scrim(session["opponent_id"], session["focus_lane"], picks))
                 report["opponent_id"] = session["opponent_id"]
                 report["opponent_name"] = GAME_STATE["teams"][session["opponent_id"]]["name"]
+                practice_together(team, lineup, session["focus_lane"])
+                report["duo_focus"] = {"top": "TOP / JGL", "mid": "MID / JGL",
+                                       "bot": "ADC / SUP et JGL / SUP"}[session["focus_lane"]]
                 for role, champion in picks.items():
                     player = players[lineup[role]]
                     champion_games = player.setdefault("scrim_champion_games", {}).setdefault(role, {})

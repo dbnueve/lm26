@@ -123,6 +123,7 @@ function SessionReport({ report }) {
                   </li>
                 ))}
               </ul>
+              {report.duo_focus && <p>Coordination travaillée · {report.duo_focus}</p>}
             </>
           )}
           <p>Dépense {formatMoney(report.cost)} €</p>

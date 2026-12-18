@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import median, quantiles
 
 from match_economy import event_second
-from match_items import is_completed_item
+from match_items import is_completed_item, catalogue_for
 from simulation import generate_detailed_events, generate_kill_totals, generate_player_stats, simulate_match_phases
 
 ROOT = Path(__file__).resolve().parent
@@ -68,9 +68,9 @@ def rolling_power(rows):
     return ratings
 
 
-def item_reference():
-    data = json.loads((ROOT / "item_purchase_profiles.json").read_text(encoding="utf-8"))
-    items = data["items"]
+def item_reference(version=None):
+    data = catalogue_for(version)
+    items = data.get("all_items", data["items"])
     # Compare both sides with the same catalogue and definition. Basic items,
     # upgraded boots and support quest items do not count as completed purchases.
     completed = {item["name"].casefold() for item in items.values() if is_completed_item(item)}
@@ -133,12 +133,14 @@ def runtime_draft(oracle):
             for side in ("blue", "red")}
 
 
-def simulate(draft, values, roles, completed, power=(80, 80)):
+def simulate(draft, values, roles, completed, power=(80, 80), version=None):
     game = simulate_match_phases(*power)
     duration, winner = game["duration"], game["winner"]
     k1, k2 = generate_kill_totals(duration, winner == 1)
     blue = generate_player_stats({}, {}, "blue", winner == 1, duration, k1, k2, dict, draft["blue"])
     red = generate_player_stats({}, {}, "red", winner == 2, duration, k2, k1, dict, draft["red"])
+    for player in blue + red:
+        player["shop_version"] = version
     events, gold = generate_detailed_events(game["phases"], blue, red, duration, winner, game["events"])
     end = max(event_second(event) for event in events if event["type"] == "game_end")
     add(values, "duration", end / 60)
@@ -216,12 +218,13 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
         if match:
             grouped[int(match[1])].append((entry, observations, draft))
 
-    completed, known, item_patch = item_reference()
+    item_patch = "Riot par patch"
     totals = [defaultdict(list) for _ in range(4)]
     unclassified = Counter()
     match_lines, role_lines = [], []
     labels = ("Durée (min)", "|Δ or 15 min|", "|Δ or 25 min|", "|Δ or final|", "Kills", "Drakes", "Hérauts", "Barons", "Tours", "Inhib.")
     for patch, candidates in sorted(grouped.items()):
+        completed, known, version = item_reference(f"16.{patch}.1")
         pro, sim, pro_roles, sim_roles = (defaultdict(list) for _ in range(4))
         selection = sample_rng.sample(candidates, min(samples, len(candidates)))
         if partition == "reserve":
@@ -232,7 +235,7 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
             random.seed(game_rng.getrandbits(64))
             strength = power.get(entry["oracleGameId"], (80, 80))
             add(sim, "power_gap", abs(strength[0] - strength[1]))
-            simulate(draft, sim, sim_roles, completed, strength)
+            simulate(draft, sim, sim_roles, completed, strength, version)
         for total, patch_values in zip(totals, (pro, sim, pro_roles, sim_roles)):
             for key, values in patch_values.items():
                 total[key].extend(values)
