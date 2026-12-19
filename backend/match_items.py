@@ -331,76 +331,166 @@ def _affordable_purchase(target: str, inventory: list, items: dict, available: i
     return None
 
 
+class Inventory:
+    """One wallet per player. Purchases are committed only on visits to base."""
+
+    def __init__(self, opener, targets, items, *, minimum_wallet=0, top_completion=False):
+        self.opener = opener
+        self.targets = targets
+        self.items = items
+        self.minimum_wallet = minimum_wallet
+        self.top_completion = top_completion
+        self.inventory = []
+        self.snapshots = []
+        self.index = self.last_visit = self.earned = self.spent = self.cores = self.value = 0
+
+    @property
+    def available(self):
+        return self.earned - self.spent
+
+    def credit(self, amount):
+        if amount < 0:
+            raise ValueError("Un revenu ne peut pas être négatif")
+        self.earned += amount
+
+    def next_purchase(self):
+        while self.index < len(self.targets):
+            target = self.targets[self.index]
+            if target not in self.inventory:
+                return _affordable_purchase(target, self.inventory, self.items, self.available, self.opener)
+            self.index += 1
+        return None
+
+    def can_recall(self, second, *, completion_only=False):
+        delay = second - self.last_visit
+        if not completion_only and delay >= MIN_BETWEEN_RECALLS and self.available >= self.minimum_wallet:
+            return self.next_purchase() is not None
+        if not self.top_completion or self.cores != 2 or delay < TOP_COMPLETION_RECALL_INTERVAL:
+            return False
+        purchase = self.next_purchase()
+        return bool(purchase and purchase[0] == self.targets[self.index]
+                    and is_completed_item(self.items[purchase[0]]))
+
+    def visit(self, second, reason):
+        if reason == "spawn":
+            if self.inventory or not self.opener or self.items[self.opener]["cost"] > self.available:
+                return
+            self.spent += self.items[self.opener]["cost"]
+            self.inventory = [self.opener]
+        else:
+            if reason in ("recall", "completion_recall"):
+                if not self.can_recall(second, completion_only=reason == "completion_recall"):
+                    return
+                reason = "recall"
+            if reason == "respawn":
+                self.last_visit = second
+            previous = self.inventory
+            while purchase := self.next_purchase():
+                bought, self.inventory, cost = purchase
+                self.spent += cost
+                if bought == self.targets[self.index]:
+                    self.index += 1
+            if previous == self.inventory:
+                return
+
+        self.last_visit = second
+        self.cores = sum(is_completed_item(self.items[item]) for item in self.inventory)
+        self.value = sum(self.items[item]["cost"] for item in self.inventory)
+        self.snapshots.append({
+            "cores": self.cores, "value": self.value, "spent": self.spent, "gold_earned": self.earned,
+            "minute": second // 60, "second": second, "reason": reason, "gold_available": self.available,
+            "items": [{"name": self.items[item]["name"], "icon": self.items[item]["icon"]} for item in self.inventory],
+        })
+
+
+def _profile_key(name):
+    ascii_name = unicodedata.normalize("NFKD", name or "").lower()
+    return re.sub(r"[^a-z0-9]", "", ascii_name)
+
+
+@cache
+def _role_templates(champion, role):
+    """Prefer a build of the same role and damage/archetype for a rare flex pick."""
+    from draft_ai import CHAMP_TRAITS
+    damage, _, tags = CHAMP_TRAITS.get(champion, (None, 0, ()))
+    catalogue = _load_catalogue("item_purchase_profiles.json")["profiles"]
+    profiles = []
+    for candidate, (kind, _, traits) in CHAMP_TRAITS.items():
+        key = f"{_profile_key(candidate)}|{role}"
+        if key not in catalogue or candidate == champion:
+            continue
+        score = 4 * (kind == damage) + 2 * (("tank" in traits) == ("tank" in tags))
+        score += len(set(tags).intersection(traits))
+        profiles.append((score, catalogue[key].get("samples", 0), key))
+    return tuple(key for _, _, key in sorted(profiles, reverse=True))
+
+
+@cache
+def _build(champion, role, version):
+    catalogue = catalogue_for(version)
+    items = catalogue["items"]
+    if not champion:
+        # A legacy score line with no champion is insufficient to infer a build.
+        return (SUPPORT_STARTER if role == "SUPPORT" and SUPPORT_STARTER in items else None), (), "unknown"
+    opener, targets = _purchase_plan(f"{_profile_key(champion)}|{role}", role, catalogue)
+    source = "profile" if targets else "role"
+    # A recorded game can end after just one completed item. Extend it only
+    # with major purchases, never another starter, component or pair of boots.
+    def has_boots():
+        return any(key == BASIC_BOOTS or BASIC_BOOTS in items[key]["recipe"] for key in targets)
+
+    required = 3 if role == "SUPPORT" else 5
+    for key in _role_templates(champion, role):
+        if sum(is_completed_item(items[k]) for k in targets) >= required and has_boots():
+            break
+        extra_opener, extra = _purchase_plan(key, role, catalogue)
+        if not targets:
+            opener, targets = extra_opener, extra
+            continue
+        for item in extra:
+            if item in targets:
+                continue
+            if BASIC_BOOTS in items[item]["recipe"] and not has_boots():
+                targets.insert(min(len(targets), 1), item)
+            elif is_completed_item(items[item]) and sum(is_completed_item(items[k]) for k in targets) < required:
+                targets.append(item)
+                if source == "profile":
+                    source = "extended"
+    if role == "SUPPORT":
+        opener = SUPPORT_STARTER
+    if opener not in items or items[opener]["cost"] > 500:
+        opener = catalogue["role_openers"].get(role)
+    return opener if opener in items else None, tuple(targets), source
+
+
+def player_inventory(player, opponents=()):
+    role = player["position"]
+    catalogue = catalogue_for(player.get("shop_version"))
+    opener, build, source = _build(player.get("champion"), role, player.get("shop_version"))
+    items = catalogue["items"]
+    targets = adapt_targets(list(build), items, opponents)
+    player["item_patch"] = catalogue["riot_patch"]
+    player["build_source"] = source
+    return Inventory(opener, targets, items, minimum_wallet=500 if role == "SUPPORT" else 650,
+                     top_completion=role == "TOP")
+
+
 def _play_purchase_plan(opener: str | None, targets: list, items: dict, gold_timeline: list,
                         visits: list, minimum_wallet: int = 0, *, top_completion: bool = False) -> tuple[list, list]:
-    inventory = []
-    snapshots = []
+    shop = Inventory(opener, targets, items, minimum_wallet=minimum_wallet, top_completion=top_completion)
     balances = []
-    available = previous_earned = 0
-    target_index = visit_index = 0
-    last_visit = 0
-
-    def shop(second: int, reason: str) -> None:
-        nonlocal available, inventory, target_index, last_visit
-        previous = inventory.copy()
-        if reason == "spawn":
-            if opener and items[opener]["cost"] <= available:
-                available -= items[opener]["cost"]
-                inventory = [opener]
-        else:
-            if reason in {"recall", "completion_recall"}:
-                normal_recall = (reason == "recall" and second - last_visit >= MIN_BETWEEN_RECALLS
-                                 and available >= minimum_wallet)
-                if not normal_recall:
-                    if (not top_completion or second - last_visit < TOP_COMPLETION_RECALL_INTERVAL
-                            or target_index >= len(targets)
-                            or sum(is_completed_item(items[item]) for item in inventory) != 2):
-                        return
-                    target = targets[target_index]
-                    if not is_completed_item(items[target]):
-                        return
-                    purchase = _affordable_purchase(target, inventory, items, available, opener)
-                    if purchase is None or purchase[0] != target:
-                        return
-                    _, inventory, cost = purchase
-                    available -= cost
-                    target_index += 1
-                    reason = "recall"
-            if reason == "respawn":
-                last_visit = second
-            while target_index < len(targets):
-                target = targets[target_index]
-                if target not in inventory:
-                    purchase = _affordable_purchase(target, inventory, items, available, opener)
-                    if purchase is None:
-                        break
-                    bought, inventory, cost = purchase
-                    available -= cost
-                    if bought != target:
-                        continue
-                target_index += 1
-
-        if inventory != previous:
-            last_visit = second
-            snapshots.append({
-                "cores": sum(is_completed_item(items[item]) for item in inventory),
-                "minute": second // 60, "second": second, "reason": reason, "gold_available": available,
-                "items": [{"name": items[item]["name"], "icon": items[item]["icon"]} for item in inventory],
-            })
-
+    visit_index = 0
     for sample in gold_timeline:
         second = sample["minute"] * 60
         while visit_index < len(visits) and visits[visit_index][0] < second:
-            shop(*visits[visit_index])
+            shop.visit(*visits[visit_index])
             visit_index += 1
-        earned = sample["gold_earned"]
-        available += earned - previous_earned
-        previous_earned = earned
+        shop.credit(sample["gold_earned"] - shop.earned)
         while visit_index < len(visits) and visits[visit_index][0] == second:
-            shop(*visits[visit_index])
+            shop.visit(*visits[visit_index])
             visit_index += 1
-        balances.append({**sample, "gold_available": available})
-    return snapshots, balances
+        balances.append({**sample, "gold_available": shop.available})
+    return shop.snapshots, balances
 
 
 def attach_item_timelines(players: list, gold_timeline: list, gold_key: str,
@@ -413,23 +503,14 @@ def attach_item_timelines(players: list, gold_timeline: list, gold_key: str,
     player_timelines = _allocate_player_gold(players, gold_timeline, gold_key, allied_events, opponents,
                                               role_weights=MATCH_INCOME_WEIGHTS)
     for player, player_gold in zip(players, player_timelines):
-        catalogue = catalogue_for(player.get("shop_version"))
-        champion = unicodedata.normalize("NFKD", player.get("champion") or "").lower()
-        champion = re.sub(r"[^a-z0-9]", "", champion)
-        role = player.get("position")
-        profile = f"{champion}|{role}"
-        opener, targets = _purchase_plan(profile, role, catalogue)
-        adapt_targets(targets, catalogue["items"], opponents)
-        visits = _shop_visits(role, team, events, gold_timeline[-1]["minute"] * 60) if opener or targets else []
-        minimum_wallet = 500 if role == "SUPPORT" else 650
-        inventory, balances = _play_purchase_plan(opener, targets, catalogue["items"], player_gold, visits,
-                                                  minimum_wallet, top_completion=role == "TOP")
+        shop = player_inventory(player, opponents)
+        visits = _shop_visits(player["position"], team, events, gold_timeline[-1]["minute"] * 60)
+        inventory, balances = _play_purchase_plan(shop.opener, shop.targets, shop.items, player_gold, visits,
+                                                  shop.minimum_wallet, top_completion=shop.top_completion)
         player["gold_timeline"] = balances
         player["gold"] = player["gold_earned"] = balances[-1]["gold_earned"]
         player["gold_available"] = balances[-1]["gold_available"]
-        if opener or targets:
-            player["item_patch"] = catalogue["riot_patch"]
-            player["item_timeline"] = inventory
+        player["item_timeline"] = inventory
 
     for index, sample in enumerate(gold_timeline):
         sample[f"{gold_key}_available"] = sum(player["gold_timeline"][index]["gold_available"] for player in players)

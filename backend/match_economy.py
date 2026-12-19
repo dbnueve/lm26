@@ -27,7 +27,34 @@ def respawn_delay(second: int) -> int:
 def kill_bounty(event: dict) -> tuple[int, int]:
     killer_gold = 400 if event.get("type") == "first_blood" else 300
     assist_gold = 150 if event.get("assist_positions") else 0
-    return killer_gold, assist_gold
+    return killer_gold + event.get("shutdown", 0), assist_gold
+
+
+def shutdown_bonus(streak: int, role_lead: int) -> int:
+    """LM26 model. Reward a streak, with extra risk when the player is ahead in gold."""
+    if streak < 3:
+        return 0
+    return min(700, (streak - 2) * 100 + min(200, max(0, role_lead) // 500 * 50))
+
+
+def distribute_income(event, roles):
+    """Split one event's reward without rounding loss, even for an uncontested objective."""
+    payout = dict.fromkeys(roles, 0)
+    if event.get("killer_position"):
+        killer = event["killer_position"]
+        payout[killer], amount = kill_bounty(event)
+        local = [r for r in event.get("assist_positions", ()) if r != killer]
+    elif event.get("type") in {"drake", "herald", "baron", "elder"}:
+        amount = OBJECTIVE_GOLD[event["type"]]
+        local = roles if event["type"] in ("baron", "elder") else event["capture_positions"]
+    else:
+        global_gold, amount = turret_rewards(event)
+        payout = dict.fromkeys(roles, global_gold)
+        local = event.get("capture_positions", ())
+    recipients = list(dict.fromkeys(local))
+    for i, role in enumerate(recipients):
+        payout[role] += (i + 1) * amount // len(recipients) - i * amount // len(recipients)
+    return payout
 
 
 def turret_rewards(event: dict) -> tuple[int, int]:
