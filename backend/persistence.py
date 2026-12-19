@@ -31,6 +31,7 @@ def save_state(*, restoring=False):
         return
     path = get_save_path(state.active_slot)
     tmp = path.with_suffix(".tmp")
+    staging = path.with_suffix(".bak.tmp")
     try:
         # Encode once with the accelerated encoder rather than issuing millions
         # of tiny writes for a career containing detailed replays.
@@ -40,13 +41,13 @@ def save_state(*, restoring=False):
         if path.exists() and not restoring:
             read_save(path)
             backup = path.with_suffix(".bak")
-            staging = path.with_suffix(".bak.tmp")
             staging.write_bytes(path.read_bytes())
             staging.replace(backup)
         tmp.replace(path)
         state.worker_mtime = path.stat().st_mtime
     finally:
         tmp.unlink(missing_ok=True)
+        staging.unlink(missing_ok=True)
 
 
 def load_state(slot=None, *, backup=False):

@@ -111,6 +111,41 @@ def test_assign_team_unknown_token_raises():
 
 
 # ── persistence ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("missing", [False, True])
+def test_recovery_keeps_last_valid_snapshot_and_rewrites_primary(tmp_path, missing):
+    session, token = sessions.create_session("LEC", "alice", _fake_init)
+    sessions.assign_team(session, token, "T1")
+    session.ready = {"week": {token}}
+    session.mp_draft = {"step": 7}
+    assert sessions.save_session(session.sid)
+    session.state["current_week"] = 2
+    assert sessions.save_session(session.sid)
+    path = tmp_path / f"{session.sid}.json"
+    if missing:
+        path.unlink()
+    else:
+        path.write_text("{", encoding="utf-8")
+    sessions._reset_for_tests()
+    assert sessions.load_all() == 1
+    restored = sessions.get_session(session.sid)
+    assert restored.recovered and restored.players[token] == "T1"
+    assert restored.ready == {"week": {token}} and restored.mp_draft["step"] == 7
+    assert sessions.save_all_dirty() == 1
+    assert json.loads(path.read_text(encoding="utf-8"))["state"]["current_week"] == 1
+    assert path.with_suffix(".bak").exists() and not restored.recovered
+
+
+def test_non_finite_data_does_not_replace_session(tmp_path):
+    session, _ = sessions.create_session("LEC", "alice", _fake_init)
+    assert sessions.save_session(session.sid)
+    path = tmp_path / f"{session.sid}.json"
+    previous = path.read_bytes()
+    session.state["budget"] = float("nan")
+    assert not sessions.save_session(session.sid)
+    assert session.save_failed and session._dirty and path.read_bytes() == previous
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_save_and_reload_roundtrip(tmp_path):
     s, tok = sessions.create_session("LPL", "alice", _fake_init)
     sessions.assign_team(s, tok, "T1")

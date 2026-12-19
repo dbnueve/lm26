@@ -77,6 +77,7 @@ class Session:
     _dirty: bool = False                    # needs save
     # Runtime-only (excluded from JSON)
     save_failed: bool = False
+    recovered: bool = False
     subscribers: set[Any] = field(default_factory=set)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -325,6 +326,8 @@ def _session_to_json(s: Session) -> dict:
 
 
 def _json_to_session(raw: dict) -> Session:
+    if not isinstance(raw.get("state"), dict) or not isinstance(raw.get("players", {}), dict):
+        raise ValueError("État multijoueur incomplet")
     return Session(
         sid=raw["sid"],
         code=raw["code"],
@@ -346,10 +349,19 @@ def save_session(sid: str) -> bool:
         return False
     path = SESSIONS_DIR / f"{sid}.json"
     tmp = path.with_suffix(".tmp")
+    staging = path.with_suffix(".bak.tmp")
     try:
         SESSIONS_DIR.mkdir(exist_ok=True)
-        tmp.write_text(json.dumps(_session_to_json(s), ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(_session_to_json(s), ensure_ascii=False, allow_nan=False,
+                                  separators=(",", ":")), encoding="utf-8")
+        if path.exists() and not s.recovered:
+            previous = path.read_bytes()
+            if _json_to_session(json.loads(previous)).sid != sid:
+                raise ValueError("Identifiant de sauvegarde multijoueur incorrect")
+            staging.write_bytes(previous)
+            staging.replace(path.with_suffix(".bak"))
         tmp.replace(path)
+        s.recovered = False
         s._dirty = False
         s.save_failed = False
         return True
@@ -358,6 +370,12 @@ def save_session(sid: str) -> bool:
         s._dirty = True
         logger.exception("Failed to save session %s", sid[:8])
         return False
+    finally:
+        for scratch in (tmp, staging):
+            try:
+                scratch.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Cannot clean up %s", scratch.name)
 
 
 def save_all_dirty() -> int:
@@ -373,17 +391,24 @@ def load_all() -> int:
     if not SESSIONS_DIR.exists():
         return 0
     n = 0
-    for path in SESSIONS_DIR.glob("*.json"):
-        if path.suffix == ".tmp":
-            continue
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            s = _json_to_session(raw)
-            _SESSIONS[s.sid] = s
-            _CODES[s.code] = s.sid
-            n += 1
-        except Exception:
-            logger.exception("Failed to load session file %s", path.name)
+    paths = {p.with_suffix(".json") for p in SESSIONS_DIR.iterdir() if p.suffix in {".json", ".bak"}}
+    for path in sorted(paths):
+        for source in (path, path.with_suffix(".bak")):
+            if not source.is_file():
+                continue
+            try:
+                s = _json_to_session(json.loads(source.read_text(encoding="utf-8")))
+                if s.sid != path.stem or _CODES.get(s.code, s.sid) != s.sid:
+                    raise ValueError("Identifiant ou code de session incohérent")
+                if source != path:
+                    s.recovered = s._dirty = True
+                    logger.warning("Recovered MP session from %s", source.name)
+                _SESSIONS[s.sid] = s
+                _CODES[s.code] = s.sid
+                n += 1
+                break
+            except Exception:
+                logger.exception("Failed to load session file %s", source.name)
     if n:
         logger.info("Restored %d MP session(s) from disk", n)
     return n
