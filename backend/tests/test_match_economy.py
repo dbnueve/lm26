@@ -2,6 +2,29 @@ from match_economy import team_gold_timeline
 from match_items import MATCH_INCOME_WEIGHTS, _allocate_player_gold
 
 
+def test_identified_lane_towers_only_affect_farm_after_capture():
+    tower = {"type": "tower", "time": "22:00", "team": 1}
+    unknown = team_gold_timeline([], [tower], 30, [], [])
+    identified = team_gold_timeline([], [dict(tower, structure_id="red-mid-1")], 30, [], [])
+    assert identified[21] == unknown[21]
+    assert identified[22]["g1"] - unknown[22]["g1"] == 225
+    assert identified[23]["g1"] - unknown[23]["g1"] > 225
+
+
+def test_control_is_distinct_from_gold_and_replay_uses_only_purchased_items():
+    from simulation import sync_phase_results
+    phases = [{"advantage": 1, "gold_diff": 900}, {}, {"contests": [{"minute": 26}]}]
+    samples = [{"g1": 2500 + 1400 * i, "g2": 2500 + 1500 * i} for i in range(31)]
+    blue = [{"position": "MID", "item_timeline": [
+        {"second": 1560, "cores": 2}, {"second": 1561, "cores": 3}]}]
+    red = [{"position": "MID", "item_timeline": [{"second": 1400, "cores": 1}]}]
+    sync_phase_results(phases, samples, blue, red)
+    assert phases[0]["advantage"] == 1 and phases[0]["gold_leader"] == 2
+    assert phases[0]["gold_diff"] == 1500 and phases[-1]["gold_diff"] == 3000
+    assert phases[-1]["contests"][0]["replay_cores"] == [2, 1]
+    assert phases[-1]["contests"][0]["gold_gap"] == -2600
+
+
 def test_quick_game_keeps_only_eligible_assists_and_recalculates_performance():
     import random
     from simulation import apply_final_economy, simulate_match_phases, _player_performance_score

@@ -17,16 +17,18 @@ from match_structures import (
 LANE_BY_POSITION = {"TOP": "top", "MID": "mid", "ADC": "bot", "SUPPORT": "bot"}
 
 
-def resolve_late_game(powers, leader, gold, minute, plans, rng=random):
+def resolve_late_game(powers, leader, gold, minute, plans, rng=random, *, gap15=0):
     """Resolve map control, then each push. A lost push returns control to the defence."""
     log = []
     control = leader
     lead = min(7, gold / 1200) * (1 if leader == 1 else -1)
+    checkpoints = [(15, gap15)]
     turn = 0
     while True:
         calls = []
         pressure = []
-        builds = []
+        shops = []
+        checkpoints.append((minute, round(lead * 1200)))
         for side, plan in enumerate(plans, 1):
             ahead = side == control
             call = plan.get("ahead", "secure") if ahead else plan.get("behind", "defend")
@@ -34,17 +36,26 @@ def resolve_late_game(powers, leader, gold, minute, plans, rng=random):
             tempo = {"late": 2, "early": -1}.get(plan.get("game_timing"), 0)
             risk = 6 if call in ("force", "accelerate") else 2
             pressure.append(powers[side-1] + tempo + rng.gauss(0, risk))
-            builds.append(projected_spikes(plan.get("picks"), plans[2-side].get("picks") or (),
-                                           plan.get("version"), minute, lead * (1200 if side == 1 else -1200)))
-        delta = pressure[0] - pressure[1] + lead
+            shops.append(projected_spikes(plan.get("picks"), plans[2-side].get("picks") or (),
+                                          plan.get("version"), checkpoints, side))
+        shared = sorted(shops[0].keys() & shops[1].keys())
+        builds = [round(sum(shop[role]["cores"] for role in shared) / len(shared), 2)
+                  if shared else None for shop in shops]
+        # A team can lose map control without instantly losing its gold lead.
+        # Once inventories fill, spare income matters less than completed items.
+        gold_weight = max(.35, 1 - max(0, minute - 25) * .045)
+        delta = pressure[0] - pressure[1] + lead * gold_weight
         if None not in builds:
-            delta += max(-3, min(3, (builds[0] - builds[1]) * 3))
+            delta += max(-3, min(3, (builds[0] - builds[1]) * 3 * len(shared) / 5))
         if turn:
             advantage = 4 if calls[control-1] == "accelerate" else 2
             delta += (1 if control == 1 else -1) * (advantage + max(0, turn - 5) * 3)
-        side = 1 if rng.random() < 1 / (1 + math.exp(-delta / 19)) else 2
+        # A failed siege gives the defenders a chance to reset the map.
+        scale = 23 if turn else 19
+        side = 1 if rng.random() < 1 / (1 + math.exp(-delta / scale)) else 2
         finish = turn > 0 and side == control
         log.append({"minute": minute, "team": side, "calls": calls, "projected_cores": builds,
+                    "compared_roles": shared, "projected_shop": shops,
                     "action": "breakthrough" if finish else "defence" if turn else "control"})
         if finish:
             return side, minute + 1, log
@@ -149,8 +160,11 @@ def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None)
 
     same_phase_winner = (early_win == mid_win)
     start = random.randint(23, 29) if same_phase_winner else random.randint(26, 39)
-    powers = (.55 * late_p1 + .45 * team1_power, .55 * late_p2 + .45 * team2_power)
-    final_win, game_duration, contests = resolve_late_game(powers, mid_win, gold_mid, start, plans)
+    # The shop and the current lead already reflect lane pressure. Avoid carrying
+    # the full early random swing into every subsequent teamfight.
+    powers = (.25 * late_p1 + .75 * team1_power, .25 * late_p2 + .75 * team2_power)
+    final_win, game_duration, contests = resolve_late_game(
+        powers, mid_win, gold_mid, start, plans, gap15=gold_early if early_win == 1 else -gold_early)
     baron_team = contests[0]["team"]
     # Eligibility still requires an actual soul and six minutes for the spawn.
     elder_team = final_win if game_duration >= 30 and random.random() < 0.80 else None
@@ -172,7 +186,7 @@ def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None)
     for team, count in lane_towers.items():
         remaining = count - int(phases[0]["first_tower"] == team)
         # A team making a comeback does more of its pushing after the mid game.
-        fraction = 0.65 if team == mid_win else (0.30 if team == final_win else 0.45)
+        fraction = 0.75 if team == mid_win else 0.30
         middle_towers[team] = round(remaining * fraction)
         late_towers[team] = remaining - middle_towers[team]
     phases[1]["towers_destroyed"] = middle_towers
@@ -211,7 +225,8 @@ def simulate_match_phases(team1_power: float, team2_power: float, *, plans=None)
 
 def generate_kill_totals(duration: int, team1_won: bool) -> tuple[int, int]:
     """Return (team1_kills, team2_kills) coherent with competitive rates."""
-    total = max(10, int(duration * random.uniform(0.72, 1.24)))
+    # Target ~28 kills around 32 minutes, counting every victim in multi-kills.
+    total = max(10, int(duration * random.uniform(0.64, 1.14)))
     # Interpolate observed quantiles instead of always giving the winning team
     # between 55 and 72 percent of the kills.
     quantiles = ((0, 0.32), (0.1, 0.55), (0.3, 0.636), (0.5, 0.692),
@@ -223,7 +238,7 @@ def generate_kill_totals(duration: int, team1_won: bool) -> tuple[int, int]:
             break
     # Match duration varies less in LM26 than in the source games. Damp the
     # sampled share to preserve the observed spread of absolute kill gaps.
-    winner_share = 0.5 + 0.87 * (winner_share - 0.5)
+    winner_share = 0.5 + 0.94 * (winner_share - 0.5)
     w_kills = max(4, round(total * winner_share))
     l_kills = max(2, total - w_kills)
     return (w_kills, l_kills) if team1_won else (l_kills, w_kills)
@@ -428,10 +443,13 @@ def generate_detailed_events(
 
     reserve = {t: min(2 if t == winner else 1, _sum_budget(kills_budget[t])) for t in (1, 2)}
 
-    def next_team_outside_siege(phase_advantage=None):
+    def next_team_outside_siege(phase_advantage=None, *, lane=False):
         counts = [max(0, _sum_budget(kills_budget[t]) - reserve[t]) for t in (1, 2)]
         if phase_advantage in (1, 2):
-            counts = [(1.45 if team == phase_advantage else 1) if count else 0
+            # Use part of each team's kill budget in lane instead of saving
+            # nearly every kill of the more active side until after 25 minutes.
+            weight = 1.65 if lane else 2.0
+            counts = [(weight if team == phase_advantage else 1) * (count ** .45 if lane else 1) if count else 0
                       for team, count in enumerate(counts, 1)]
         return random.choices((1, 2), weights=counts)[0] if any(counts) else None
 
@@ -440,7 +458,7 @@ def generate_detailed_events(
     early_target = max(0, int(round(total_kills_game * 0.21)) - 1)
     early_times = sorted(random.uniform(early_kill_start, 13.8) for _ in range(min(early_target, remaining)))
     for minute in early_times:
-        t = next_team_outside_siege(phases[0].get("advantage") if phases else None)
+        t = next_team_outside_siege(phases[0].get("advantage") if phases else None, lane=True)
         if t is None:
             break
         add_kill(minute, t, "kill")
@@ -517,7 +535,9 @@ def generate_detailed_events(
             for _ in range(count):
                 add_obj(random.uniform(start_min, end_min), int(team), "tower", "Tour détruite")
         if ph3.get("baron") in (1, 2) and duration >= 22 and random.random() >= 0.03:
-            add_obj(random.uniform(20.5, min(duration - 1, 38)), ph3["baron"], "baron", "Baron Nashor !")
+            contests = ph3.get("contests") or []
+            taken = contests[0]["minute"] if contests else random.uniform(20.5, min(duration - 1, 38))
+            add_obj(taken, ph3["baron"], "baron", "Baron Nashor !")
         if ph3.get("elder_drake") in (1, 2) and soul_min is not None and soul_min + 6 <= duration - 1:
             add_obj(random.uniform(soul_min + 6, duration - 1), ph3["elder_drake"], "elder", "Elder Dragon !")
         inhibs = ph3.get("inhibitors_destroyed") or {}
@@ -647,7 +667,34 @@ def generate_detailed_events(
 
     attach_item_timelines(team1_stats, gold_timeline, "g1", events, opponents=team2_stats)
     attach_item_timelines(team2_stats, gold_timeline, "g2", events, opponents=team1_stats)
+    sync_phase_results(phases, gold_timeline, team1_stats, team2_stats)
     return events, gold_timeline
+
+
+def sync_phase_results(phases, timeline, blue, red):
+    """Keep control separate from the actual gold leader. Use the same snapshots as the HUD."""
+    for phase, minute in zip(phases, (15, 25, len(timeline) - 1)):
+        sample = timeline[min(minute, len(timeline) - 1)]
+        phase.setdefault("pressure_estimate", phase.get("gold_diff", 0))
+        gap = sample["g1"] - sample["g2"]
+        phase.update(gold_diff=abs(gap), gold_leader=1 if gap > 0 else 2 if gap < 0 else None)
+        for fight in phase.get("contests", ()):
+            second = fight["minute"] * 60
+            sample = timeline[fight["minute"]]
+            fight["gold_gap"] = sample["g1"] - sample["g2"]
+            snapshots = []
+            for roster in (blue, red):
+                held = {}
+                for player in roster:
+                    purchases = player.get("item_timeline")
+                    if purchases is None:
+                        continue
+                    held[player["position"]] = next((entry["cores"] for entry in reversed(purchases)
+                                                     if entry["second"] <= second), 0)
+                snapshots.append(held)
+            shared = sorted(snapshots[0].keys() & snapshots[1].keys())
+            fight["replay_roles"] = shared
+            fight["replay_cores"] = [sum(held[r] for r in shared) for held in snapshots] if shared else []
 
 
 def apply_final_economy(result: dict, team1_stats: list, team2_stats: list) -> None:

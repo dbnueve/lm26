@@ -8,7 +8,7 @@ from functools import lru_cache
 from champion_season import patch_context, patch_number
 from typing import Optional
 from app_state import GAME_STATE
-from grid_draft_history import profile_for
+from grid_draft_history import profile_for, pick_order
 
 # ── Champion trait database ────────────────────────────────────────────────
 # Trait tuple: (dmg_type, cc_level, archetypes_tuple)
@@ -536,7 +536,9 @@ def delta_analyzer(
     tier = META_LOOKUP.get(candidate, {}).get("tier", "C")
     tier_val = {"S": 4, "A": 3, "B": 2, "C": 1}.get(tier, 1)
 
-    if draft_step <= 5:
+    # Six bans precede the opening picks. Avoid scoring a one-champion
+    # composition as if it already needed every source of crowd control.
+    if not my_picks:
         seq = tier_val * 4.0 + comp_delta * 0.6
     elif draft_step <= 14:
         seq = comp_delta * 1.8 + tier_val * 1.5 + counter_val * 0.6
@@ -729,6 +731,16 @@ def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -
         return None, None
 
     candidates.sort(key=lambda x: x[2], reverse=True)
+    order = pick_order(draft, needed_positions)
+    if order:
+        # A long list of high-scoring supports must not crowd every other role out.
+        best = {}
+        for _, role, score in candidates:
+            best.setdefault(role, score)
+        peak = max(best.values())
+        weights = [order[role] * max(.65, 1 + (score - peak) / 55) for role, score in best.items()]
+        chosen = random.choices(list(best), weights=weights)[0]
+        candidates = [candidate for candidate in candidates if candidate[1] == chosen]
     top = candidates[:6]
     weights = [max(0.1, c[2] + 10) for c in top]
     total = sum(weights)

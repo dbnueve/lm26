@@ -1,6 +1,32 @@
 from grid_draft_history import DraftHistory, history
 
 
+def test_pick_order_uses_turn_not_map_side_or_future_results(monkeypatch):
+    import grid_draft_history as grid
+    labels = {}
+    games = []
+    for i, (day, patch, opening) in enumerate([
+        ("2026-01-03", "16.1", "JUNGLE"), ("2026-01-05", "16.1", "SUPPORT"),
+        ("2026-01-04", "16.2", "SUPPORT"),
+    ]):
+        games.append({"game_id": i, "scheduled": day, "league": "LEC", "patch": patch})
+        labels[i] = (day, [opening, "ADC", "SUPPORT"])
+    monkeypatch.setattr(grid, "_games", lambda: games)
+    monkeypatch.setattr(grid, "_role_labels", lambda: labels)
+    grid._order_counts.cache_clear()
+    try:
+        draft = {"step": 6, "grid_as_of": "2026-01-05", "grid_patch": "16.1", "grid_league": "LEC"}
+        roles = ["JUNGLE", "ADC", "SUPPORT"]
+        weights = grid.pick_order(draft, roles)
+        assert weights["JUNGLE"] > weights["SUPPORT"] == weights["ADC"] > 0
+        assert grid.pick_order(dict(draft, user_side="red"), roles) == weights
+        assert grid.pick_order(dict(draft, step=7), roles)["ADC"] > weights["ADC"]
+        assert grid.pick_order(dict(draft, step=8), ["SUPPORT"]) == {"SUPPORT": 1}
+        assert grid.pick_order(dict(draft, grid_as_of="2026-01-03"), roles) == {}
+    finally:
+        grid._order_counts.cache_clear()
+
+
 def test_grid_bias_compares_the_right_patch_team_camp_and_slot():
     def game(patch, blue, red, actions):
         return {"patch": patch, "league": "LEC", "teams": {"blue": blue, "red": red}, "actions": actions}

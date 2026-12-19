@@ -1,4 +1,15 @@
-import { checkpoints, explainGap } from "./MatchReview";
+import { checkpoints, explainGap, roleSwings } from "./MatchReview";
+
+test("les écarts de revenu par poste ignorent les achats et les relevés incomplets", () => {
+  const player = (position, total) => ({position, gold_timeline: [
+    {minute: 10, gold_earned: 4000}, {minute: 15, gold_earned: total, gold_available: 0}]});
+  const details = {team1_stats: [player("MID", 6800), player("TOP", 6200)],
+    team2_stats: [player("TOP", null), player("MID", 6000)]};
+  expect(roleSwings(details, 10, 15, true).map(r => r.delta)).toEqual([800]);
+  expect(roleSwings(details, 10, 15, false)[0].delta).toBe(-800);
+  details.team1_stats[0].gold_reconstructed = true;
+  expect(roleSwings(details, 10, 15, true)).toEqual([]);
+});
 
 test("les variations d’or se lisent depuis le camp du manager, sans inventer les anciennes données", () => {
   const start = {kills: 400, towers: 0, monsters: 0, farm_pressure: -10};

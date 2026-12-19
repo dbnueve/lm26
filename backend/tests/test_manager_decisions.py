@@ -73,6 +73,14 @@ def test_late_decisions_do_not_reserve_the_win_for_the_first_attacker():
         assert all(b["minute"] > a["minute"] for a, b in zip(log, log[1:]))
 
 
+def test_fight_projection_compares_matching_roles_only():
+    plans = ({"picks": [{"position": "MID", "champion": "Ahri"}]},
+             {"picks": [{"position": "ADC", "champion": "Jinx"}]})
+    _, _, log = resolve_late_game((80, 80), 1, 2000, 27, plans, random.Random(3))
+    assert log[0]["compared_roles"] == []
+    assert log[0]["projected_cores"] == [None, None]
+
+
 def test_series_and_duo_identity():
     p = {"champion_pool": ["Ahri", "Azir"], "scrim_champion_games": {"MID": {"Ahri": 4}}}
     bo = {"best_of": 5, "game_number": 1}

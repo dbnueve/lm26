@@ -37,7 +37,7 @@ from simulation import (
     _player_performance_score, apply_final_economy, preferred_lineup,
 )
 from match_items import with_player_gold
-from grid_draft_history import history as grid_draft_history, profile_for as grid_draft_profile
+from grid_draft_history import history as grid_draft_history, profile_for as grid_draft_profile, pick_order
 from draft_ai import (
     CHAMP_TRAITS, SYNERGY_PAIRS, COUNTER_MAP, DRAFT_SEQUENCE, META_LOOKUP,
     comp_score, delta_analyzer, calculate_draft_advantage,
@@ -4577,6 +4577,7 @@ def _compute_draft_suggestions(
     # pick
     candidates = []
     own_pool = _get_team_champ_pool_by_pos(draft.get("user_team_id") or GAME_STATE.get("user_team"))
+    order = pick_order(draft, needed)
     starters = _starter_map(draft.get("user_team_id") or GAME_STATE.get("user_team"))
     for pos in needed:
         for champ in get_meta_champions(context, league).get(pos, []):
@@ -4587,6 +4588,8 @@ def _compute_draft_suggestions(
             lane_bonus, lane_reason = lane_evidence(context, pos, name, enemy_picks)
             score += lane_bonus
             score += history.bias(name, "pick", step + 1)
+            if order:
+                score += 40 * (order[pos] - 1 / len(needed))
             in_player_pool = name in own_pool.get(pos, ())
             bonus, scarce = series_pick_score(starters.get(pos, {}), pos, name, draft, unavailable)
             score += bonus
@@ -4595,6 +4598,8 @@ def _compute_draft_suggestions(
             tier       = META_LOOKUP.get(name, {}).get("tier", "C")
             parts      = []
             if in_player_pool: parts.append(f"Pool du titulaire {pos}")
+            if len(order) > 1 and order[pos] > 1.25 / len(order):
+                parts.append("Poste souvent choisi à ce tour")
             if lane_reason: parts.append(lane_reason)
             if scarce: parts.append("À envisager aussi pour la suite du BO")
             if tier == "S":      parts.append("S-tier")

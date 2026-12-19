@@ -1,6 +1,29 @@
 from match_items import _load_catalogue, _play_purchase_plan, _shop_visits, attach_item_timelines, with_player_gold
 
 
+def test_phase_income_excludes_initial_wallet_and_increases_across_checkpoints():
+    from match_items import phase_team_income
+    assert phase_team_income(0) == 0
+    assert phase_team_income(25) + 2500 == 43069
+    assert all(phase_team_income(t) < phase_team_income(t + 1) for t in range(50))
+
+
+def test_fight_projection_requires_return_to_shop(monkeypatch):
+    import match_items
+    picks = [{"champion": "Ahri", "position": "MID"}]
+    checkpoints = [(15, 1000), (27, 3000)]
+    def estimate():
+        return match_items.projected_spikes(picks, [], "16.5.1", checkpoints, 1)["MID"]
+
+    normal = estimate()
+    assert normal["cores"] >= 1 and normal["wallet"] >= 0
+    assert 0 < normal["last_purchase"] < 27 * 60 - 45
+    monkeypatch.setattr(match_items, "_shop_visits", lambda *_: [(0, "spawn"), (27 * 60 - 12, "recall")])
+    blocked = estimate()
+    assert blocked["cores"] == 0 and blocked["wallet"] > normal["wallet"]
+    assert blocked["last_purchase"] == 0
+
+
 def test_purchase_plan_reuses_component_and_waits_until_it_is_affordable():
     catalogue = _load_catalogue("item_purchase_profiles.json")
     earned = (500, 850, 1150, 1500, 1800)

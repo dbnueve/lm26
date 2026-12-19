@@ -5,11 +5,60 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 
 _PATH = Path(__file__).with_name("grid_drafts.json")
+PICK_SLOTS = (7, 8, 9, 10, 11, 12, 17, 18, 19, 20)
+OPENING_SLOTS = (7, 10, 11, 18, 19)
+
+
+@cache
+def _role_labels():
+    path = _PATH.with_name("grid_pick_roles.json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+@lru_cache(maxsize=32)
+def _order_counts(day, patch, league):
+    from champion_season import patch_number
+    counts = defaultdict(Counter)
+    labels = _role_labels()
+    cutoff = patch_number(patch)
+    for game in _games():
+        label = labels.get(game["game_id"])
+        if not label or not label[0] or label[0] >= day or game["scheduled"][:10] >= day:
+            continue
+        if patch_number(game["patch"]) > cutoff:
+            continue
+        earlier = {True: set(), False: set()}
+        for slot, role in zip(PICK_SLOTS, label[1]):
+            filled = earlier[slot in OPENING_SLOTS]
+            weight = 1 + (game["league"] == league) + (patch_number(game["patch"]) == cutoff)
+            counts[slot, None][role] += weight
+            counts[slot, frozenset(filled)][role] += weight
+            filled.add(role)
+    return counts
+
+
+def pick_order(draft, needed):
+    """Conditional role frequencies by pick order, independent of map side."""
+    day = draft.get("grid_as_of") or draft.get("patch_date")
+    patch = draft.get("grid_patch") or draft.get("patch")
+    slot = draft.get("step", -1) + 1
+    if not day or not patch or slot not in PICK_SLOTS or not needed:
+        return {}
+    counts = _order_counts(day, patch, draft.get("grid_league"))
+    prior = counts.get((slot, None))
+    if not prior:
+        return {}
+    filled = frozenset(("TOP", "JUNGLE", "MID", "ADC", "SUPPORT")).difference(needed)
+    observed = counts.get((slot, filled), Counter())
+    total = sum(prior[r] + 1 for r in needed)
+    weights = {r: observed[r] + 15 * (prior[r] + 1) / total for r in needed}
+    denominator = sum(weights.values())
+    return {role: weight / denominator for role, weight in weights.items()}
 # Sponsorship spellings observed in GRID for the clubs named differently in LM26.
 _TEAM_ALIASES = {
     "geng": ("Gen.G Esports",),

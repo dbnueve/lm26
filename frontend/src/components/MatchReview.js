@@ -11,6 +11,25 @@ export function explainGap(start, end, blue) {
   })).filter(row => row.value).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
 }
 
+export function roleSwings(details, start, end, blue) {
+  const teams = [details.team1_stats || [], details.team2_stats || []];
+  const earned = player => {
+    const at = minute => player.gold_timeline?.find(row => row.minute === minute)?.gold_earned;
+    const before = at(start), after = at(end);
+    return Number.isFinite(before) && Number.isFinite(after) ? after - before : null;
+  };
+  const rows = [];
+  for (const player of teams[blue ? 0 : 1]) {
+    const opponent = teams[blue ? 1 : 0].find(other => other.position === player.position);
+    if (!player.position || !opponent || player.gold_reconstructed || opponent.gold_reconstructed) continue;
+    const own = earned(player), enemy = earned(opponent);
+    if (own === null || enemy === null) continue;
+    rows.push({ role: player.position, player: player.player_name, opponent: opponent.player_name,
+      own, enemy, delta: own - enemy });
+  }
+  return rows.sort((a, b) => b.delta - a.delta);
+}
+
 export function checkpoints(gold, blue) {
   return gold.filter(p => weights[p.minute] && Number.isFinite(p.g1) && Number.isFinite(p.g2))
     .map(p => {
@@ -24,6 +43,7 @@ export default function MatchReview({ details, blue, team }) {
   if (!points.length) return null;
   const changes = points.slice(1).map((p, i) => ({ ...p, from: points[i].minute,
     breakdown: explainGap(points[i].sources, p.sources, blue),
+    roles: roleSwings(details, points[i].minute, p.minute, blue),
     swing: p.chance - points[i].chance, gold: p.gap - points[i].gap }))
     .sort((a, b) => Math.abs(b.swing) - Math.abs(a.swing));
   const low = changes.filter(p => p.swing < -5)[0];
@@ -31,7 +51,6 @@ export default function MatchReview({ details, blue, team }) {
     : low ? "Revoir les rotations et les achats entre " + low.from + " et " + low.minute + " minutes."
     : "Revoir le dernier siège et les décisions après les combats.";
   const contests = details.phases?.at(-1)?.contests ?? [];
-  const builds = contests[0]?.projected_cores;
   return <section style={{ padding: 18, background: "var(--surface-1)", borderRadius: 12, marginBottom: 16 }}>
     <h3>Rapport d’après-match · {team}</h3>
     <p>Chances de victoire estimées selon l’écart d’or seul · Référence Oracle’s Elixir 2025</p>
@@ -44,7 +63,7 @@ export default function MatchReview({ details, blue, team }) {
         {p.gap > 0 ? "+" : ""}{p.gap.toLocaleString("fr-FR")} or
       </div>)}
     </div>
-    {changes.map(p => <p key={p.minute} style={{ fontSize: 13 }}>
+    {changes.map(p => <div key={p.minute} style={{ fontSize: 13, marginBlock: 12 }}>
       {p.from}–{p.minute} min · {p.swing > 0 ? "+" : ""}{p.swing.toFixed(1)} points · variation de l’écart
       {" "}{p.gold > 0 ? "+" : ""}{p.gold.toLocaleString("fr-FR")} or
       {p.breakdown.length > 0 && <span style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4 }}>
@@ -52,11 +71,25 @@ export default function MatchReview({ details, blue, team }) {
           color: row.value > 0 ? "var(--success)" : "var(--danger)" }}>
           {row.value > 0 ? "+" : ""}{row.value.toLocaleString("fr-FR")}</strong></span>)}
       </span>}
-    </p>)}
+      {p.roles.length > 0 && <details style={{ marginTop: 6 }}>
+        <summary style={{ cursor: "pointer" }}>Or gagné par poste · {p.from}–{p.minute} min</summary>
+        {p.roles.map(row => <div key={row.role} style={{ display: "flex", flexWrap: "wrap",
+          justifyContent: "space-between", gap: 8, paddingBlock: 5, borderBottom: "1px solid var(--border)" }}>
+          <span>{row.role} · {row.player} {row.own.toLocaleString("fr-FR")} contre {row.opponent} {row.enemy.toLocaleString("fr-FR")}</span>
+          <strong>{row.delta > 0 ? "+" : ""}{row.delta.toLocaleString("fr-FR")} or</strong>
+        </div>)}
+      </details>}
+    </div>)}
     {contests.length > 0 && <p>Fin de partie · {contests.filter(c => c.action === "defence").length} défenses réussies
       {" · "}{contests.at(-1).team === (blue ? 1 : 2) ? "Percée de votre équipe" : "Percée adverse"}</p>}
-    {builds?.length === 2 && builds.every(Number.isFinite) &&
-      <p>Objets complets estimés par joueur à {contests[0].minute} min · {builds[blue ? 0 : 1]} contre {builds[blue ? 1 : 0]}</p>}
+    {contests.filter(c => Number.isFinite(c.gold_gap)).map(c => {
+      const gap = blue ? c.gold_gap : -c.gold_gap;
+      return <p key={c.minute}>{c.minute} min · {c.action === "control" ? "Contrôle" :
+        c.action === "defence" ? "Défense" : "Percée"} · {gap > 0 ? "+" : ""}{gap.toLocaleString("fr-FR")} or
+        {c.replay_cores?.length === 2 && <> · Objets terminés {c.replay_cores[blue ? 0 : 1]} contre {c.replay_cores[blue ? 1 : 0]}
+          {c.replay_roles.length < 5 && ` (${c.replay_roles.join(" / ")})`}</>}
+      </p>;
+    })}
     <strong>Travail conseillé</strong> · {advice}
   </section>;
 }

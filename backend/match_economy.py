@@ -50,6 +50,7 @@ def turret_rewards(event: dict) -> tuple[int, int]:
 
 def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: list, team2_stats: list) -> list:
     rewards = defaultdict(int)
+    opened_lanes = defaultdict(int)
     net_rewards = defaultdict(lambda: {"kills": 0, "towers": 0, "monsters": 0})
     for event in events:
         global_gold, local_gold = turret_rewards(event)
@@ -59,6 +60,8 @@ def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: l
         if value and event.get("team") in (1, 2):
             minute = event_minute(event)
             rewards[minute, event["team"]] += value
+            if event.get("structure_id") and event["type"] in {"tower", "first_tower"}:
+                opened_lanes[minute] += value if event["team"] == 1 else -value
             category = ("kills" if event.get("killer_position") else "towers"
                         if event["type"] in {"first_tower", "tower", "nexus_tower"} else "monsters")
             net_rewards[minute][category] += value if event["team"] == 1 else -value
@@ -71,20 +74,29 @@ def team_gold_timeline(phases: list, events: list, duration: int, team1_stats: l
         minute = min(minute, duration)
         side = phase.get("advantage")
         sign = 1 if side == 1 else -1 if side == 2 else 0
-        pressure[minute] = sign * (phase.get("gold_diff") or 0) * 0.15
+        pressure[minute] = sign * (phase.get("pressure_estimate", phase.get("gold_diff")) or 0) * 0.15
 
     checkpoints = sorted(pressure.items())
     timeline = [{"minute": 0, "g1": 2500, "g2": 2500}]
     accumulated = [0, 0]
     breakdown = {"kills": 0, "towers": 0, "monsters": 0}
     checkpoint = 1
+    map_control = 0
+    tower_pressure = 0
     for minute in range(1, duration + 1):
         while minute > checkpoints[checkpoint][0]:
             checkpoint += 1
         start, low = checkpoints[checkpoint - 1]
         end, high = checkpoints[checkpoint]
         phase_pressure = low + (high - low) * (minute - start) / (end - start)
-        farm_gap = round(max(-65 * minute, min(65 * minute, phase_pressure + cs_gap * 13 * minute / duration)))
+        # Open lanes allow more waves and camps to be collected on the next rotations.
+        # Use only structures and neutral objectives already secured, never the eventual winner.
+        pressure_income = tower_pressure + breakdown["monsters"]
+        if minute > 20:
+            map_control += max(-125, min(125, pressure_income * .045))
+        tower_pressure += opened_lanes.get(minute, 0)
+        farm_gap = round(max(-65 * minute, min(65 * minute, phase_pressure + cs_gap * 13 * minute / duration))
+                         + map_control)
         base = 2500 + minute * 1450
         accumulated[0] += rewards[minute, 1]
         accumulated[1] += rewards[minute, 2]

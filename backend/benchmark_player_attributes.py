@@ -15,17 +15,17 @@ def probability(delta):
     return 1 / (1 + 10 ** (-delta / 400))
 
 
-def benchmark(cutoff="2026-07-20"):
+def benchmark(cutoff="2026-07-20", *, until=None):
     snapshot = rating_snapshot(cutoff)
     elo = defaultdict(lambda: 1500.0)
     scores = defaultdict(list)
     games = sorted(professional_games(), key=lambda row: row[1]["day"])
 
-    def team_rating(team):
+    def team_rating(team, profiles):
         ratings = []
         for role, (name, _) in team["picks"].items():
             key = name.casefold(), team["team"].casefold(), role
-            profile = snapshot.get(key) or snapshot.get((key[0], None, role))
+            profile = profiles.get(key) or profiles.get((key[0], None, role))
             if profile:
                 ratings.append(profile["rating"])
         return mean(ratings) if len(ratings) >= 4 else None
@@ -35,10 +35,14 @@ def benchmark(cutoff="2026-07-20"):
                               (p - won) ** 2, -log(p if won else 1 - p)))
 
     updates = []
+    current_period = None
+    rolling = snapshot
     current_day = None
     last_seen = defaultdict(dict)
     for _, blue, red in games:
         day = blue["day"]
+        if until and day >= until:
+            break
         if day != current_day:
             for name, opponent, delta, team, used_day in updates:
                 elo[name] += delta
@@ -54,12 +58,22 @@ def benchmark(cutoff="2026-07-20"):
         delta = elo[home] - elo[away]
         p = probability(delta)
         if day >= cutoff:
-            a, b = team_rating(blue), team_rating(red)
+            period = max(cutoff, day[:7] + "-01")
+            if period != current_period:
+                rolling = rating_snapshot(period) if period != cutoff else snapshot
+                current_period = period
+            a, b = team_rating(blue, snapshot), team_rating(red, snapshot)
             if a is not None and b is not None:
                 add_score("elo", p, blue["won"])
                 rating_delta = (a - b) * 13.75
                 add_score("attributes", probability(rating_delta), blue["won"])
                 add_score("combined", probability(delta + rating_delta), blue["won"])
+                left, right = team_rating(blue, rolling), team_rating(red, rolling)
+                # Keep the exact same test set when a roster has too little recent data.
+                recent = left - right if left is not None and right is not None else a - b
+                add_score("monthly_attributes", probability(recent * 13.75), blue["won"])
+                add_score("monthly_combined", probability(delta + recent * 13.75), blue["won"])
+                add_score("monthly_blend", probability(.85 * delta + .15 * recent * 13.75), blue["won"])
             for team in (blue, red):
                 for role, (_, champion) in team["picks"].items():
                     pool = last_seen[team["team"]].get(role, [])

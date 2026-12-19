@@ -187,12 +187,37 @@ def _purchase_plan(profile: str, role: str, catalogue: dict) -> tuple[str | None
     return opener, targets
 
 
-def projected_spikes(picks, enemies, version, minute, team_lead):
-    """Estimate completed cores before combat. Exact purchases are resolved in replay."""
+def phase_team_income(minute):
+    """Expected income after starting gold, including shared combat and objective income."""
+    # Oracle's Elixir 2025 team medians, LEC/LPL/LCK/LCS/CBLOL/MSI/WLDs.
+    # 2050 rows at 10–20, 2034 at 25. Beyond 25 use median growth to game end
+    # among matches lasting at least 30 minutes. Never credit this to the replay.
+    previous, base = 0, 2500
+    for end, total in ((10, 15868), (15, 24595), (20, 34001), (25, 43069)):
+        if minute <= end:
+            return base - 2500 + (minute - previous) * (total - base) / (end - previous)
+        previous, base = end, total
+    return base - 2500 + (minute - previous) * 2055
+
+
+def projected_spikes(picks, enemies, version, checkpoints, side):
+    """Run the shop on phase income estimates. Exclude recalls during each contest."""
     if not picks:
-        return None
+        return {}
     shop = catalogue_for(version)
-    spikes = []
+    items = shop["items"]
+    spikes = {}
+    income = [(0, 0)]
+    previous_gap = 0
+    for minute, gap in checkpoints:
+        start = income[-1][0]
+        for t in range(start + 1, minute + 1):
+            interpolated = previous_gap + (gap - previous_gap) * (t - start) / (minute - start)
+            total = phase_team_income(t) + interpolated * (.5 if side == 1 else -.5)
+            income.append((t, max(income[-1][1], round(total))))
+        previous_gap = gap
+    fights = [minute * 60 for minute, _ in checkpoints if minute > 15]
+    end = income[-1][0] * 60
     for pick in picks:
         role = pick.get("position")
         name = unicodedata.normalize("NFKD", pick.get("champion") or "").lower()
@@ -202,19 +227,17 @@ def projected_spikes(picks, enemies, version, minute, team_lead):
         opener, targets = _purchase_plan(f"{key}|{role}", role, shop)
         if not targets:
             continue
-        adapt_targets(targets, shop["items"], enemies)
-        # Convert the phase's signed advantage into an income estimate, not a second payout.
-        income = max(0, minute * 1450 + team_lead / 2) * ROLE_GOLD_WEIGHTS[role] / 10000
-        wallet = 500 + income - (shop["items"][opener]["cost"] if opener else 0)
-        core = 0
-        for target in targets:
-            item = shop["items"][target]
-            if wallet < item["cost"]:
-                break
-            wallet -= item["cost"]
-            core += is_completed_item(item)
-        spikes.append(core)
-    return round(sum(spikes) / len(spikes), 2) if spikes else None
+        adapt_targets(targets, items, enemies)
+        timeline = [{"minute": t, "gold_earned": 500 + total * ROLE_GOLD_WEIGHTS[role] // 10000}
+                    for t, total in income]
+        visits = [(second, reason) for second, reason in _shop_visits(role, side, [], end)
+                  if all(not fight - 45 <= second <= fight + RECALL_SECONDS for fight in fights)]
+        snapshots, balances = _play_purchase_plan(opener, targets, items, timeline, visits,
+                                                  500 if role == "SUPPORT" else 650, top_completion=role == "TOP")
+        last = snapshots[-1] if snapshots else {}
+        spikes[role] = {"cores": last.get("cores", 0),
+                        "last_purchase": last.get("second"), "wallet": balances[-1]["gold_available"]}
+    return spikes
 
 
 def _combine(item: str, inventory: list, catalogue: dict) -> tuple[list, int]:
@@ -360,6 +383,7 @@ def _play_purchase_plan(opener: str | None, targets: list, items: dict, gold_tim
         if inventory != previous:
             last_visit = second
             snapshots.append({
+                "cores": sum(is_completed_item(items[item]) for item in inventory),
                 "minute": second // 60, "second": second, "reason": reason, "gold_available": available,
                 "items": [{"name": items[item]["name"], "icon": items[item]["icon"]} for item in inventory],
             })

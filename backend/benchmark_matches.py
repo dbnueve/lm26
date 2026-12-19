@@ -133,6 +133,46 @@ def runtime_draft(oracle):
             for side in ("blue", "red")}
 
 
+def verify_replay(game, events, gold, blue, red):
+    """Fail the run on a discrepancy instead of silently reporting two different results."""
+    finish, = [event for event in events if event["type"] == "game_end"]
+    if finish["team"] != game["winner"]:
+        raise ValueError("Winner differs from Nexus event")
+    for team, roster in enumerate((blue, red), 1):
+        for sample in gold:
+            minute = sample["minute"]
+            balances = [player["gold_timeline"][minute] for player in roster]
+            if sum(row["gold_earned"] for row in balances) != sample[f"g{team}"]:
+                raise ValueError(f"Unbalanced gold at {minute} for team {team}")
+            if any(not 0 <= row["gold_available"] <= row["gold_earned"] for row in balances):
+                raise ValueError(f"Invalid wallet at {minute} for team {team}")
+        for player in roster:
+            role = player["position"]
+            actual = (sum(e["team"] == team and e.get("killer_position") == role for e in events),
+                      sum(e["team"] != team and e.get("victim_position") == role for e in events),
+                      sum(e["team"] == team and role in e.get("assist_positions", ()) for e in events))
+            if actual != (player["kills"], player["deaths"], player["assists"]):
+                raise ValueError(f"KDA mismatch in team {team} at {role}: {actual}")
+            if any(s["second"] > event_second(finish) for s in player.get("item_timeline", ())):
+                raise ValueError("Purchase after Nexus destruction")
+    for fight in game["phases"][-1]["contests"]:
+        second = fight["minute"] * 60
+        point = gold[fight["minute"]]
+        if second > event_second(finish) or fight["gold_gap"] != point["g1"] - point["g2"]:
+            raise ValueError("Fight outside replay or gold mismatch")
+        for index, roster in enumerate((blue, red)):
+            if not fight["replay_roles"]:
+                continue
+            held = 0
+            for player in roster:
+                if player["position"] in fight["replay_roles"]:
+                    inventory = [s for s in player["item_timeline"] if s["second"] <= second]
+                    if inventory:
+                        held += inventory[-1]["cores"]
+            if held != fight["replay_cores"][index]:
+                raise ValueError("Fight inventory differs from replay")
+
+
 def simulate(draft, values, roles, completed, power=(80, 80), version=None):
     plans = [{"version": version, "picks": draft[side]} for side in ("blue", "red")]
     game = simulate_match_phases(*power, plans=plans)
@@ -143,6 +183,7 @@ def simulate(draft, values, roles, completed, power=(80, 80), version=None):
     for player in blue + red:
         player["shop_version"] = version
     events, gold = generate_detailed_events(game["phases"], blue, red, duration, winner, game["events"])
+    verify_replay(game, events, gold, blue, red)
     end = max(event_second(event) for event in events if event["type"] == "game_end")
     add(values, "duration", end / 60)
     add(values, "gold15", abs(gold[15]["g1"] - gold[15]["g2"]))
@@ -150,13 +191,22 @@ def simulate(draft, values, roles, completed, power=(80, 80), version=None):
         add(values, "gold25", abs(gold[25]["g1"] - gold[25]["g2"]))
     add(values, "gold_final", abs(gold[-1]["g1"] - gold[-1]["g2"]))
     counts = Counter(event["type"] for event in events)
-    add(values, "kills", counts["first_blood"] + counts["kill"])
+    eliminations = [event for event in events if event.get("killer_position")]
+    add(values, "kills", len(eliminations))
+    contest = game["phases"][-1]["contests"][0]
+    for roster, shop in zip((blue, red), contest["projected_shop"]):
+        for player in roster:
+            role = player["position"]
+            if role not in contest["compared_roles"]:
+                continue
+            held = next((snapshot["cores"] for snapshot in reversed(player.get("item_timeline", []))
+                         if snapshot["second"] <= contest["minute"] * 60), 0)
+            add(values, "shop_error", shop[role]["cores"] - held)
     add(values, "kill_gap", abs(sum(p["kills"] for p in blue) - sum(p["kills"] for p in red)))
     for minute in (15, 25):
         if end < minute * 60:
             continue
-        kills = Counter(event["team"] for event in events if event["type"] in {"first_blood", "kill"}
-                        and event_second(event) <= minute * 60)
+        kills = Counter(event["team"] for event in eliminations if event_second(event) <= minute * 60)
         add(values, f"kills{minute}", sum(kills.values()))
         add(values, f"kill_gap{minute}", abs(kills[1] - kills[2]))
         diff = gold[minute]["g1"] - gold[minute]["g2"]
@@ -253,6 +303,7 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
     yield "# Comparatif des matchs pros et de LM26"
     yield ""
     yield f"{len(sim['duration'])} matchs pros appariés à autant de simulations, graine {seed}."
+    yield "Contrôles du replay réussis sur chaque simulation · vainqueur, KDA, or par minute, soldes et objets aux combats."
     if partition == "reserve":
         yield "Séries de la partition validation exclues du tirage de référence à 30 matchs par patch."
     else:
@@ -290,6 +341,12 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
     entries = sum(pro["inventory_entries"])
     covered = entries - sum(unclassified.values())
     yield "## Objets terminés par joueur"
+    errors = sim["shop_error"]
+    if errors:
+        yield (f"Au premier combat de contrôle, le nombre projeté correspond au replay pour "
+               f"{errors.count(0)}/{len(errors)} joueurs comparables ({errors.count(0)/len(errors):.1%}). "
+               f"Erreur absolue moyenne · {sum(map(abs, errors))/len(errors):.2f} objet. "
+               f"Biais moyen · {sum(errors)/len(errors):+.2f} objet.")
     if entries:
         yield f"Couverture du catalogue {item_patch} · {covered}/{entries} entrées GRID reconnues ({covered/entries:.1%})."
     yield ""
