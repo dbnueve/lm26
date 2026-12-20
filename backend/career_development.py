@@ -52,16 +52,25 @@ def develop(player):
         growth["consistency"] = min(8, growth.get("consistency", 0) + 1)
 
 
-def split_objective(teams, team_id):
+def split_objective(teams, team_id, previous=None):
     ranked = sorted(teams, key=lambda key: (-(teams[key].get("elo") or 1500), key))
     expected = ranked.index(team_id) + 1
-    return min(len(teams), 2 if expected <= 2 else 4 if expected <= 4 else 6)
+    target = min(len(teams), 2 if expected <= 2 else 4 if expected <= 4 else 6)
+    if previous:
+        # Ask for one extra place after beating expectations twice in a row.
+        recent = previous[-2:]
+        if len(recent) == 2 and all(r["rank"] < r["target"] for r in recent):
+            target = max(1, target - 1)
+        elif len(recent) == 2 and all(r["rank"] > r["target"] for r in recent):
+            target = min(len(teams), target + 1)
+    return target
 
 
 def honours(state, team_id):
     """Only completed splits count towards records and championship rosters."""
     titles, duels, moves = Counter(), defaultdict(Counter), []
     records = {}
+    awards, international, careers = [], {}, {}
     club = state["teams"][team_id]["name"]
     for split in state.get("history", []):
         label = split.get("split_label")
@@ -69,11 +78,26 @@ def honours(state, team_id):
             moves.append({**move, "split": label})
         champion = split.get("champion")
         participants = set()
+        scores = defaultdict(list)
         games = set()
         for lane in split.get("analysis_lanes", []):
             for side, other in (("blue", "red"), ("red", "blue")):
                 row = lane[side]
-                if row.get("team") == champion and row.get("player_id") and row.get("player"):
+                pid = row.get("player_id")
+                if pid and row.get("player"):
+                    career = careers.setdefault(pid, {"name": row["player"], "games": 0, "wins": 0, "teams": []})
+                    career["games"] += 1
+                    career["wins"] += int(bool(row.get("won")))
+                    if row.get("team") and row["team"] not in career["teams"]:
+                        career["teams"].append(row["team"])
+                    if not lane.get("international") and row.get("performance") is not None:
+                        scores[pid].append(row["performance"])
+                if lane.get("international"):
+                    competition = lane.get("competition") or "International"
+                    if row.get("kills") is not None and row["kills"] > international.get(competition, {}).get("kills", -1):
+                        international[competition] = {"kills": row["kills"], "name": row.get("player"),
+                                                      "champion": row.get("champion"), "split": label}
+                if not lane.get("international") and row.get("team") == champion and row.get("player_id") and row.get("player"):
                     participants.add((row["player_id"], row["player"]))
                 if row.get("team") != club:
                     continue
@@ -87,9 +111,16 @@ def honours(state, team_id):
                         records[metric] = {"value": value, "name": row.get("player"), "split": label,
                                            "opponent": opponent, "champion": row.get("champion")}
         titles.update(participants)
+        eligible = [(sum(values) / len(values), len(values), pid) for pid, values in scores.items() if len(values) >= 5]
+        if eligible:
+            average, n, pid = max(eligible)
+            awards.append({"split": label, "player": careers[pid]["name"], "games": n, "average": round(average, 2)})
     rival = max(duels, key=lambda key: (min(duels[key]["wins"], duels[key]["losses"]),
                                        sum(duels[key].values()), key), default=None)
-    return {"records": records, "moves": moves[::-1],
+    for (pid, _), n in titles.items():
+        careers[pid]["titles"] = n
+    return {"records": records, "moves": moves[::-1], "awards": awards[::-1],
+            "international": international, "careers": sorted(careers.values(), key=lambda p: -p["games"]),
             "rival": {"team": rival, **duels[rival]} if rival and sum(duels[rival].values()) >= 4 else None,
             "champions": [{"id": pid, "name": name, "titles": n}
                           for (pid, name), n in sorted(titles.items(), key=lambda pair: (-pair[1], pair[0][1]))[:10]]}

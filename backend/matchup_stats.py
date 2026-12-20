@@ -62,6 +62,7 @@ def _simulated_player(stat, team_name, won):
     return {
         "champion": stat["champion"], "player": stat.get("player_name"), "player_id": stat.get("player_id"),
         "damage": stat.get("damage"), "vision_score": stat.get("vision_score"),
+        "performance": stat.get("perf_score"),
         "team": team_name, "kills": stat.get("kills"), "deaths": stat.get("deaths"),
         "assists": stat.get("assists"), "gold15": None, "cs15": None, "xp15": None,
         "gold": stat.get("gold_earned", stat.get("gold")), "cs": stat.get("cs"), "won": won,
@@ -91,15 +92,18 @@ def _simulated_lanes(state):
     from match_preparation import club_id, international_series
 
     games = list(completed_simulated_games(state))
+    domestic = len(games)
     for mid, match in international_series(state):
         teams = club_id(match.get("team1")), club_id(match.get("team2"))
         games.extend((f"{mid}:{i}", teams, game, game["winner"])
                      for i, game in enumerate(match.get("games") or [], 1) if game.get("winner") in teams)
-    for game_id, teams, game, winner in games:
+    for index, (game_id, teams, game, winner) in enumerate(games):
+        competition = state.get("league") if index < domestic else (state.get("international") or {}).get("type")
         lineups = [{p["position"]: p for p in game.get(f"team{i}_stats", ()) if p.get("champion")}
                    for i in (1, 2)]
         for role in lineups[0].keys() & lineups[1].keys():
             lane = {"id": game_id, "role": role, "patch": game.get("patch"), "league": state.get("league"),
+                    "competition": competition, "international": index >= domestic,
                     "duration": game.get("duration"), "date": None, "url": None}
             for side, team, lineup in zip(("blue", "red"), teams, lineups):
                 club = state.get("teams", {}).get(team, {}).get("name", team)

@@ -7,6 +7,16 @@ export default function CareerArchive({ archive }) {
   if (!champions.length && !moves.length && !Object.keys(records).length) return null;
   return <section className="card" style={{ padding: 18, marginBottom: 18 }}>
     <h3>Archives des splits terminés</h3>
+    {archive.awards?.length > 0 && <details><summary>Joueurs du split · meilleure note moyenne sur au moins cinq manches nationales</summary>
+      {archive.awards.map((a,i) => <p key={i}>{a.split} · {a.player} · {a.average}/10 sur {a.games} manches</p>)}
+    </details>}
+    {Object.entries(archive.international || {}).map(([event, r]) => <p key={event}>
+      Record d’éliminations · {event.toUpperCase()} · {r.name} sur {r.champion} · {r.kills} · {r.split}</p>)}
+    {archive.careers?.length > 0 && <details><summary>Parcours des joueurs · {archive.careers.length}</summary>
+      <div style={{maxHeight: 300, overflow: "auto"}}>
+        {archive.careers.map((p,i) => <p key={i}>{p.name} · {p.teams.join(" → ")} · {p.wins} victoires en {p.games} manches · {p.titles || 0} titre(s)</p>)}
+      </div>
+    </details>}
     {rival && <p>Rivalité · {rival.team} · {rival.wins || 0} V / {rival.losses || 0} D</p>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginBlock: 14 }}>
       {Object.entries(records).map(([field, record]) => <div key={field} style={{ flex: "1 0 145px" }}>

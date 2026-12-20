@@ -5789,7 +5789,7 @@ async def start_season():
     transfers = simulate_offseason_transfers()
     for tid in human_ids:
         club = GAME_STATE["teams"][tid]
-        club["target_rank"] = split_objective(GAME_STATE["teams"], tid)
+        club["target_rank"] = split_objective(GAME_STATE["teams"], tid, club.get("board_results"))
         _add_inbox_message("board", "Direction", "Objectif du split",
                            f"Terminer la saison régulière dans le top {club['target_rank']}.", recipient=tid)
 
@@ -5864,6 +5864,9 @@ async def advance_to_next_split(change_team: bool = False):
     for rank, club in enumerate(ranked_teams(GAME_STATE), 1):
         target = club.pop("target_rank", None)
         if target:
+            results = club.setdefault("board_results", [])
+            results.append({"rank": rank, "target": target})
+            del results[:-2]
             _add_inbox_message("board", "Direction", "Objectif atteint" if rank <= target else "Objectif manqué",
                                f"Classement final {rank} sur {len(GAME_STATE['teams'])} · objectif top {target}.",
                                recipient=club["id"])
