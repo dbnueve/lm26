@@ -587,7 +587,11 @@ def _get_league_baseline_meta() -> dict:
 
 def _patch_meta(context=None, league=None):
     context = context or patch_context(GAME_STATE)
-    return professional_meta(league or GAME_STATE.get("league", "LEC"), context["patch"], context["patch_date"])
+    from champion_season import save_meta
+    base = professional_meta(league or GAME_STATE.get("league", "LEC"), context["patch"], context["patch_date"])
+    if league and league != GAME_STATE.get("league"):
+        return base
+    return save_meta(GAME_STATE, *base)
 
 
 def get_meta_champions(context=None, league=None):
@@ -1809,6 +1813,7 @@ def update_champ_stats(team1_stats: list, team2_stats: list, winner_id: str, tea
                 c.setdefault("positions", {})[pos] = c["positions"].get(pos, 0) + 1
             if winner_id == team1_id:
                 c["wins"] += 1
+                c.setdefault("role_wins", {})[pos] = c.get("role_wins", {}).get(pos, 0) + 1
     for p in team2_stats:
         champ = p.get("champion")
         if champ:
@@ -1819,6 +1824,7 @@ def update_champ_stats(team1_stats: list, team2_stats: list, winner_id: str, tea
                 c.setdefault("positions", {})[pos] = c["positions"].get(pos, 0) + 1
             if winner_id != team1_id:
                 c["wins"] += 1
+                c.setdefault("role_wins", {})[pos] = c.get("role_wins", {}).get(pos, 0) + 1
     for ban in (bans or []):
         if ban:
             e = stats.setdefault(ban, {"picks": 0, "wins": 0, "bans": 0, "positions": {}})

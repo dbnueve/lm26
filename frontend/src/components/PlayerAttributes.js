@@ -55,6 +55,10 @@ export default function PlayerAttributes({ player }) {
     <h3>Caractéristiques sur 100</h3>
     {profile ? <>
       <p>{profile.games} parties · {profile.source}{profile.as_of ? " · Référence 2026" : " · Saison simulée"}</p>
+      {profile.role_size > 1 && <p>Performance au poste · {profile.sample_league} {profile.league_rank}/{profile.league_size}
+        {profile.role_size > profile.league_size && <> · Toutes ligues {profile.role_rank}/{profile.role_size}</>}</p>}
+      <p>Points forts · {Object.entries(profile.attributes).filter(([key]) => ATTRIBUTE_LABELS[key])
+        .sort((a,b) => b[1].value - a[1].value).slice(0,2).map(([key]) => ATTRIBUTE_LABELS[key]).join(" · ")}</p>
       {player.training_progress > 0 && <p>Entraînement · {player.training_progress.toFixed(1)} points cumulés · +{player.training_bonus || 0} sur la note globale</p>}
       {(profile.rating_reference != null || profile.opponent_games > 0) && <div className="profile-rating-breakdown">
         {profile.sample_weight != null && <span title="Poids appliqué à la correction de performance selon le nombre de parties">Poids de l’échantillon <strong>{profile.sample_weight} %</strong></span>}

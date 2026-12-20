@@ -42,6 +42,15 @@ def develop(player):
     if age >= 30 and form < 6:
         player["rating_seed"] = max(1, player.get("rating_seed", player["rating"]) - 1)
     growth = player.setdefault("skill_growth", {})
+    attrs = (player.get("attribute_profile") or {}).get("attributes", {})
+    if len(attrs) >= 5 and len(player["perf_history"]) >= 10:
+        if age <= 24 and form >= 6:
+            weakest = min(attrs, key=lambda k: attrs[k]["value"])
+            growth[weakest] = min(8, growth.get(weakest, 0) + .75)
+        elif age >= 29 and form < 6:
+            growth["aggression"] = max(-8, growth.get("aggression", 0) - .75)
+        elif form >= 7:
+            growth["survival"] = min(8, growth.get("survival", 0) + .5)
     if age < 23 and form >= 6.5:
         focus = {"SUPPORT": "vision", "JUNGLE": "aggression", "ADC": "farm",
                  "TOP": "lane", "MID": "combat"}.get(player.get("position"), "consistency")

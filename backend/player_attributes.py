@@ -164,10 +164,12 @@ def _profiles(observed_rows, source, as_of):
             deviation = sqrt(sum((value - avg) ** 2 for value in values) / len(values))
             norms[key] = avg, deviation
     anchors = defaultdict(set)
+    leagues = defaultdict(Counter)
     players = defaultdict(list)
     for anchor, identity, champion, keys, values in rows:
         key = (identity, anchor[2])
         anchors[anchor].add(key)
+        leagues[key][keys[0][1]] += 1
         scores = {}
         for metric, value in values.items():
             if value is None or metric.startswith("_"):
@@ -223,6 +225,17 @@ def _profiles(observed_rows, source, as_of):
                              "opponent_adjustment": rating - round(avg), "opponent_games": len(opponents),
                              "opponent_elo": round(1500 + mean(opponents)) if opponents else None, "games": len(games),
                              "as_of": as_of, "source": source, "position": key[1]}
+    by_role = defaultdict(list)
+    by_league = defaultdict(list)
+    for key, profile in profiles.items():
+        league = leagues[key].most_common(1)[0][0]
+        profile["sample_league"] = league
+        by_role[key[1]].append(profile["rating"])
+        by_league[key[1], league].append(profile["rating"])
+    for key, profile in profiles.items():
+        for label, cohort in (("role", by_role[key[1]]), ("league", by_league[key[1], profile["sample_league"]])):
+            profile[label + "_rank"] = 1 + sum(r > profile["rating"] for r in cohort)
+            profile[label + "_size"] = len(cohort)
     result = {anchor: profiles[key] for anchor, keys in anchors.items() if len(keys) == 1
               for key in keys if key in profiles}
     identities = defaultdict(set)

@@ -317,3 +317,35 @@ def professional_meta(league, patch, day):
     for entries in meta.values():
         entries.sort(key=lambda entry: (-entry["picks"], -entry["presence"], entry["name"]))
     return meta, source
+
+
+def save_meta(state, baseline, source):
+    """Reuse the patch catalogue, with only completed games from the save."""
+    if state.get("season", 2026) <= 2026:
+        return baseline, source
+    samples = [state]
+    if state.get("total_games_played", 0) < 20:
+        samples += state.get("history", [])[-1:]
+    total = sum(s.get("total_games_played", 0) for s in samples)
+    if not total:
+        return baseline, source
+    result = {role: [] for role in baseline}
+    catalogue = {item["name"]: item for entries in baseline.values() for item in entries}
+    for role, entries in baseline.items():
+        seen = {entry["name"] for entry in entries}
+        flex = {name for s in samples for name, row in s.get("champion_stats", {}).items()
+                if row.get("positions", {}).get(role) and name in catalogue and name not in seen}
+        for entry in [*entries, *(catalogue[name] for name in sorted(flex))]:
+            rows = [s.get("champion_stats", {}).get(entry["name"], {}) for s in samples]
+            count = sum(r.get("positions", {}).get(role, 0) for r in rows)
+            wins = sum(r.get("role_wins", {}).get(role, 0) for r in rows)
+            bans = sum(r.get("bans", 0) for r in rows)
+            picks = sum(r.get("picks", 0) for r in rows)
+            presence = round((picks + bans) * 100 / total, 1)
+            known = all("role_wins" in r or not r.get("positions", {}).get(role) for r in rows)
+            rate = wins / count if count and known else sum(r.get("wins", 0) for r in rows) / max(picks, 1)
+            result[role].append(dict(entry, picks=count, role_games=count, bans=bans,
+                                     winrate=round(rate * 100, 1) if count else 0, presence=presence,
+                                     tier="S" if presence >= 50 else "A" if presence >= 25 else "B" if presence >= 10 else "C"))
+        result[role].sort(key=lambda row: (-row["picks"], -row["presence"], row["name"]))
+    return result, dict(source, games=total, simulated=True, patch=None)
