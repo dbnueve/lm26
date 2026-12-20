@@ -106,7 +106,8 @@ class Match:
             return
         advantage = self.gap() + 1800 * sum(sign(p.side) for p in self.players if not p.dead_until)
         side = 1 if advantage > 0 or (not advantage and self.rng.random() < .5) else 2
-        if t >= 1520 or (abs(advantage) > 2000 and self.rng.random() < .55):
+        tempo = self.call(side)
+        if t >= 1520 or (abs(advantage) > 2000 and self.rng.random() < (.75 if tempo == "accelerate" else .55)):
             self.attack(side, self.best_lane(side), 150 if t >= 1520 else 75)
 
     def best_lane(self, side):
@@ -270,7 +271,7 @@ class Match:
         local = self.nearby(point, 10)
         push = self.push and self.push[1] == lane.name
         if all(local.values()) and not self.siege and t - self.combat.recent.get(lane.name, 0) >= 50:
-            odds = .022 if not push else .028
+            odds = .022 if not push else (.055 if self.call(3 - self.push[0]) == "force" else .028)
             for side, players in local.items():
                 tactic = self.plans[side]
                 if not push and any(p.role == "JUNGLE" for p in players):

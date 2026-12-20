@@ -1964,7 +1964,7 @@ def apply_match_result_updates(
 
 
 def _play_fixture(sides, powers, context, *, picks=((), ()), excluded=(), replay=False,
-                  plans=None, overrides=None, external=None):
+                  plans=None, overrides=None, external=None, series=None):
     """Resolve both legal lineups before the first tick, including non-league opponents."""
     refresh_champion_pools(context)
     available = riot_catalogues()[context["dd_version"]]
@@ -2008,7 +2008,10 @@ def _play_fixture(sides, powers, context, *, picks=((), ()), excluded=(), replay
             rows.append({"position": role, "player_id": pid, "player_name": player.get("name") or f"Remplaçant {role}",
                          "champion": champion, "shop_version": context["dd_version"]})
         squads.append(rows)
-    game = play_match(powers, *squads, plans=plans or match_plans(sides), skills=skills, replay=replay)
+    previous = ((series or {}).get("games") or [None])[-1]
+    strategies = plans or match_plans(sides, squads, previous)
+    game = play_match(powers, *squads, plans=strategies, skills=skills, replay=replay)
+    game["strategies"] = [{k: v for k, v in plan.items() if k != "lanes"} for plan in strategies]
     return game, *squads
 
 
@@ -3210,7 +3213,7 @@ async def play_playoffs_game(request: PlayoffsGameRequest):
     fearless_used = fearless_used | set(draft.get("bans") or []) | set(draft.get("enemy_bans") or [])
     ordered = (user_draft_picks, enemy_draft_picks) if is_t1_user else (enemy_draft_picks, user_draft_picks)
     context = patch_context(GAME_STATE)
-    result, pg_t1, pg_t2 = _play_fixture(sides, powers, context, picks=ordered, excluded=fearless_used, replay=True)
+    result, pg_t1, pg_t2 = _play_fixture(sides, powers, context, picks=ordered, excluded=fearless_used, replay=True, series=match)
     game_winner = sides[result["winner"] - 1]
     game_result = {**result, **context, "game_number": len(match["games"]) + 1,
                    "winner": game_winner, "team1_stats": pg_t1, "team2_stats": pg_t2}
@@ -3282,7 +3285,7 @@ async def simulate_playoffs_match(request: PlayoffsGameRequest):
         context = patch_context(GAME_STATE)
         game_bans = generate_auto_bans(context=context)
         result, t1_stats, t2_stats = _play_fixture(
-            (match["team1"], match["team2"]), (t1p, t2p), context, excluded=fearless_used | set(game_bans))
+            (match["team1"], match["team2"]), (t1p, t2p), context, excluded=fearless_used | set(game_bans), series=match)
         game_result = {**result, **context, "game_number": len(match["games"]) + 1,
                        "winner": match[f"team{result['winner']}"], "bans": game_bans,
                        "team1_stats": t1_stats, "team2_stats": t2_stats}
@@ -6220,7 +6223,7 @@ def _international_game_stats(match, powers, context, draft=None, user_team_id=N
     blocked = set(excluded) | set(draft.get("bans") or []) | set(draft.get("enemy_bans") or [])
     game, blue, red = _play_fixture(tuple(team["id"] for team in teams), powers, context, picks=drafts,
                                     excluded=blocked, external={team["id"]: team for team in teams},
-                                    replay=bool(user_team_id))
+                                    replay=bool(user_team_id), series=match)
     result = {**game, **context, **_draft_bans(draft, teams[0]["id"] == user_team_id),
               "winner": teams[game["winner"] - 1]["id"]}
     for side, stats in enumerate((blue, red), 1):

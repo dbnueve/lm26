@@ -76,9 +76,35 @@ def get_user_tactics() -> dict:
     return GAME_STATE["tactics"]
 
 
-def match_plans(sides):
+def adapt_plan(plan, previous, index, picks, enemies):
+    """AI only. React to the last completed game, current draft and actual starting five."""
+    from draft_ai import CHAMP_TRAITS
+    def count(rows, trait):
+        return sum(trait in CHAMP_TRAITS.get(row.get("champion"), ("", 0, ()))[2] for row in rows)
+    result = dict(plan)
+    if count(picks, "sp") and count(enemies, "tf") >= 2:
+        result.update(ahead="split", dragon="trade")
+    if count(picks, "eg") > count(picks, "scl"):
+        result.update(game_timing="early", jungle_style="ganker")
+    elif count(picks, "scl") >= 2:
+        result.update(game_timing="late", jungle_style="farmer")
+    if count(enemies, "eng") >= 2:
+        result["behind"] = "defend"
+    if previous:
+        opponents = previous.get(f"team{2-index}_stats") or []
+        threats = [p for p in opponents if p["position"] in ("ADC", "TOP", "MID")]
+        if threats:
+            carry = max(threats, key=lambda p: p.get("kills", 0) - p.get("deaths", 0))
+            if carry.get("kills", 0) - carry.get("deaths", 0) >= 3:
+                result["strong_side"] = {"TOP": "top", "MID": "mid", "ADC": "bot"}[carry["position"]]
+                result["jungle_style"] = "ganker"
+    result["jungle_pathing"] = "bot_to_top" if result.get("strong_side") == "top" else "top_to_bot"
+    return result
+
+
+def match_plans(sides, squads=None, previous=None):
     plans = []
-    for team in sides:
+    for index, team in enumerate(sides):
         if team in (GAME_STATE.get("_mp_user_team_ids") or ()):
             plans.append({**DEFAULT_TACTICS, **(GAME_STATE["teams"][team].get("match_plan_settings") or {})})
             continue
@@ -91,9 +117,15 @@ def match_plans(sides):
             values = [(p.get("attribute_profile") or {}).get("attributes", {}).get(key, {}).get("value", 75)
                       for p in starters]
             return sum(values) / len(values) if values else 75
-        plans.append({"ahead": "accelerate" if skill("aggression") > skill("survival") else "secure",
+        lanes = {"ADC": "bot", "TOP": "top", "MID": "mid"}
+        candidates = [p for p in starters if p["position"] in lanes]
+        carry = max(candidates, key=lambda p: p.get("rating", 0), default={})
+        plan = {"strong_side": lanes.get(carry.get("position"), "mid"),
+                "dragon": "contest" if skill("vision") >= skill("aggression") else "balanced",
+                "ahead": "accelerate" if skill("aggression") > skill("survival") else "secure",
                       "behind": "force" if skill("combat") > skill("vision") else "defend",
-                      "game_timing": "early" if skill("lane") > skill("combat") else "late"})
+                      "game_timing": "early" if skill("lane") > skill("combat") else "late"}
+        plans.append(adapt_plan(plan, previous, index, squads[index], squads[1-index]) if squads else plan)
     return plans
 
 
