@@ -210,6 +210,18 @@ def experience_for(player, position):
     return dated_experience(player.get("name"), club, position, patch, day)
 
 
+def playable_pool(player, position, eligible, season):
+    """Keep simulated experience separate from the archived professional pool."""
+    pool = list(dict.fromkeys(c for c in player.get("champion_pool", ()) if c in eligible))
+    season_data = player.get("simulated_champion_season") or {}
+    if season > 2026 and season_data.get("year") == season:
+        counts = season_data.get("games_by_position", {}).get(position, {})
+        pool.extend(c for c in counts if c in eligible and c not in pool)
+    practice = player.get("scrim_champion_games", {}).get(position, {})
+    pool.extend(c for c, n in practice.items() if n >= 2 and c in eligible and c not in pool)
+    return pool
+
+
 def mastery(player, position, champion, *, practice=True):
     """Gameplay estimate. Never use the full-year player-card totals for draft decisions."""
     data = experience_for(player, position).get(champion, {})
@@ -220,13 +232,15 @@ def mastery(player, position, champion, *, practice=True):
     played = current.get("games_by_position", {}).get(position, {}).get(champion, 0)
     stats = current.get("results_by_position", {}).get(position, {}).get(champion, {})
     practice = player.get("scrim_champion_games", {}).get(position, {}).get(champion, 0) if practice else 0
-    weight = .35 * historical + .65 * recent + played
+    years = max(0, (player.get("champion_pool_year") or 2026) - 2026)
+    retention = .65 ** years
+    weight = (.35 * historical + .65 * recent) * retention + played
     if not weight and not practice:
         return None
     results = stats.get("result_games", 0)
     offset = ((data.get("winrate") or 0) / 100 - .5) * historical if data.get("winrate") is not None else 0
-    offset += stats.get("wins", 0) - .5 * results
-    score = 50 + 34 * weight / (weight + 7) + 18 * offset / (historical + results + 12)
+    offset = offset * retention + stats.get("wins", 0) - .5 * results
+    score = 50 + 34 * weight / (weight + 7) + 18 * offset / (historical * retention + results + 12)
     return round(min(100, score + min(4, practice) * 4), 1)
 
 

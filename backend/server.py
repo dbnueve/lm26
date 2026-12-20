@@ -7,7 +7,7 @@ import json
 import logging
 from champion_season import (
     POSITIONS, champion_pool_summary, observed_pool, patch_context, patch_number, professional_meta,
-    record_champion_game, riot_catalogues, yearly_player_pool, mastery_table,
+    record_champion_game, riot_catalogues, yearly_player_pool, mastery_table, mastery, playable_pool,
 )
 from pathlib import Path
 from career_development import practice_together, coordination, prospect_range, develop, honours, split_objective
@@ -1996,14 +1996,15 @@ def _play_fixture(sides, powers, context, *, picks=((), ()), excluded=(), replay
             champion = chosen[index].get(role)
             if not champion or champion in blocked:
                 eligible = available.keys() - blocked - reserved
-                pool = [c for c in player.get("champion_pool", ()) if c in eligible]
+                pool = playable_pool(player, role, eligible, GAME_STATE.get("season", 2026))
                 if not pool:
                     pool = [c["name"] for c in meta.get(role, ()) if c["name"] in eligible][:10]
                 if not pool:
                     pool = sorted(eligible)
                 if not pool:
                     raise HTTPException(409, f"Aucun champion éligible au poste {role}.")
-                champion = random.choice(pool)
+                weights = [max(.25, ((mastery(player, role, c) or 45) / 55) ** 2) for c in pool]
+                champion = random.choices(pool, weights=weights)[0]
             blocked.add(champion)
             rows.append({"position": role, "player_id": pid, "player_name": player.get("name") or f"Remplaçant {role}",
                          "champion": champion, "shop_version": context["dd_version"]})
