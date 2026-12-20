@@ -24,6 +24,32 @@ def coordination(team, lineup):
     return sum(counts.get(key, 0) / (counts.get(key, 0) + 12) for _, _, key in pairs(lineup)) / 2
 
 
+def record_rivalry(club, opponent, won, rows, players):
+    results = club.setdefault("head_to_head", {}).setdefault(opponent["id"], [])
+    results[:] = (results + [won])[-8:]
+    if len(results) < 4 or min(sum(results), results.count(False)) < 2:
+        return
+    delta = 2 if won else -1
+    for row in rows:
+        player = players.get(row.get("player_id"))
+        if player:
+            player["moral"] = min(100, max(0, player.get("moral", 75) + delta))
+    return f"{sum(results)} victoires en {len(results)} manches contre {opponent['name']}. Moral des participants {delta:+d}."
+
+
+def age_prospects(pool):
+    for pid, player in list(pool.items()):
+        if not player.get("is_newgen"):
+            continue
+        player["age"] += 1
+        if player["age"] > 23:
+            del pool[pid]
+            continue
+        gain = min(max(0, player["potential"] - player["rating"]), 3 if player["age"] <= 20 else 1)
+        player["rating"] += gain
+        player["rating_seed"] = player["rating"]
+
+
 def prospect_range(player, weeks):
     rating = player["rating"]
     centre = max(rating, player.get("potential") or rating)
@@ -79,7 +105,7 @@ def honours(state, team_id):
     """Only completed splits count towards records and championship rosters."""
     titles, duels, moves = Counter(), defaultdict(Counter), []
     records = {}
-    awards, international, careers = [], {}, {}
+    awards, international, careers, international_awards = [], {}, {}, []
     club = state["teams"][team_id]["name"]
     for split in state.get("history", []):
         label = split.get("split_label")
@@ -88,6 +114,7 @@ def honours(state, team_id):
         champion = split.get("champion")
         participants = set()
         scores = defaultdict(list)
+        tournament_scores = defaultdict(list)
         games = set()
         for lane in split.get("analysis_lanes", []):
             for side, other in (("blue", "red"), ("red", "blue")):
@@ -95,6 +122,10 @@ def honours(state, team_id):
                 pid = row.get("player_id")
                 if pid and row.get("player"):
                     career = careers.setdefault(pid, {"name": row["player"], "games": 0, "wins": 0, "teams": []})
+                    spells = career.setdefault("splits", {})
+                    season = spells.setdefault(label or "—", {"games": 0, "wins": 0})
+                    season["games"] += 1
+                    season["wins"] += int(bool(row.get("won")))
                     career["games"] += 1
                     career["wins"] += int(bool(row.get("won")))
                     if row.get("team") and row["team"] not in career["teams"]:
@@ -103,6 +134,8 @@ def honours(state, team_id):
                         scores[pid].append(row["performance"])
                 if lane.get("international"):
                     competition = lane.get("competition") or "International"
+                    if pid and row.get("player") and row.get("performance") is not None:
+                        tournament_scores[competition, pid].append(row["performance"])
                     if row.get("kills") is not None and row["kills"] > international.get(competition, {}).get("kills", -1):
                         international[competition] = {"kills": row["kills"], "name": row.get("player"),
                                                       "champion": row.get("champion"), "split": label}
@@ -119,6 +152,13 @@ def honours(state, team_id):
                     if value is not None and value > records.get(metric, {}).get("value", -1):
                         records[metric] = {"value": value, "name": row.get("player"), "split": label,
                                            "opponent": opponent, "champion": row.get("champion")}
+        for competition in sorted({key[0] for key in tournament_scores}):
+            ranked = [(sum(values)/len(values), len(values), pid) for (event, pid), values
+                      in tournament_scores.items() if event == competition and len(values) >= 5]
+            if ranked:
+                average, games_played, pid = max(ranked)
+                international_awards.append({"split": label, "event": competition, "player": careers[pid]["name"],
+                                             "games": games_played, "average": round(average, 2)})
         titles.update(participants)
         eligible = [(sum(values) / len(values), len(values), pid) for pid, values in scores.items() if len(values) >= 5]
         if eligible:
@@ -129,7 +169,7 @@ def honours(state, team_id):
     for (pid, _), n in titles.items():
         careers[pid]["titles"] = n
     return {"records": records, "moves": moves[::-1], "awards": awards[::-1],
-            "international": international, "careers": sorted(careers.values(), key=lambda p: -p["games"]),
+            "international": international, "international_awards": international_awards[::-1], "careers": sorted(careers.values(), key=lambda p: -p["games"]),
             "rival": {"team": rival, **duels[rival]} if rival and sum(duels[rival].values()) >= 4 else None,
             "champions": [{"id": pid, "name": name, "titles": n}
                           for (pid, name), n in sorted(titles.items(), key=lambda pair: (-pair[1], pair[0][1]))[:10]]}

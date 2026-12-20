@@ -79,6 +79,11 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
           {tab === "overview" && (
             <>
               <PlayerAttributes player={player} />
+              {player.partnerships && <details>
+                <summary>Duos en compétition nationale</summary>
+                {Object.entries(player.partnerships).sort((a,b) => b[1].games-a[1].games).map(([id, duo]) =>
+                  <p key={id}>{duo.name} · {duo.games} manches · {Math.round(100*duo.wins/duo.games)} % de victoires</p>)}
+              </details>}
               {/* Morale + Fatigue */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 {[

@@ -10,11 +10,15 @@ export default function CareerArchive({ archive }) {
     {archive.awards?.length > 0 && <details><summary>Joueurs du split · meilleure note moyenne sur au moins cinq manches nationales</summary>
       {archive.awards.map((a,i) => <p key={i}>{a.split} · {a.player} · {a.average}/10 sur {a.games} manches</p>)}
     </details>}
+    {archive.international_awards?.map((a,i) => <p key={i}>{a.split} · MVP {a.event} · {a.player} · {a.average}/10 en {a.games} manches</p>)}
     {Object.entries(archive.international || {}).map(([event, r]) => <p key={event}>
       Record d’éliminations · {event.toUpperCase()} · {r.name} sur {r.champion} · {r.kills} · {r.split}</p>)}
     {archive.careers?.length > 0 && <details><summary>Parcours des joueurs · {archive.careers.length}</summary>
       <div style={{maxHeight: 300, overflow: "auto"}}>
-        {archive.careers.map((p,i) => <p key={i}>{p.name} · {p.teams.join(" → ")} · {p.wins} victoires en {p.games} manches · {p.titles || 0} titre(s)</p>)}
+        {archive.careers.map((p,i) => <details key={i}>
+          <summary>{p.name} · {p.teams.join(" → ")} · {p.wins} victoires en {p.games} manches · {p.titles || 0} titre(s)</summary>
+          {Object.entries(p.splits || {}).map(([split, row]) => <p key={split}>{split} · {row.wins} V · {row.games-row.wins} D</p>)}
+        </details>)}
       </div>
     </details>}
     {rival && <p>Rivalité · {rival.team} · {rival.wins || 0} V / {rival.losses || 0} D</p>}

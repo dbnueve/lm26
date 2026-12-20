@@ -1334,7 +1334,7 @@ def _refresh_player_ratings(force=False):
         previous = player.get("attribute_profile") or {}
         if not profile and season > 2026 and previous.get("as_of") is None and "rating_reference" in previous:
             continue
-        baseline = attribute_profile({"team": club, **player}, BASELINE_2026)
+        baseline = None if player.get("is_newgen") else attribute_profile({"team": club, **player}, BASELINE_2026)
         if profile:
             reference = career_profile(baseline, reference)["rating"] if baseline else reference
             profile = career_profile(profile, reference)
@@ -1350,7 +1350,7 @@ def _refresh_player_ratings(force=False):
             player.update(rating=reference, transfer_value=market_value(reference, player.get("age"), player.get("potential")))
     for player in GAME_STATE.get("erl_players", {}).values():
         reference = player.setdefault("rating_seed", catalogue_rating(player) or player["rating"])
-        profile = attribute_profile(player, BASELINE_2026)
+        profile = None if player.get("is_newgen") else attribute_profile(player, BASELINE_2026)
         if profile:
             profile = career_profile(profile, reference)
             rating = profile["rating"]
@@ -1904,7 +1904,20 @@ def apply_match_result_updates(
     """
     winner_team = GAME_STATE["teams"].get(winner_id, {})
     loser_team  = GAME_STATE["teams"].get(loser_id,  {})
+    from career_development import record_rivalry, pairs
     for club, rows in ((winner_team, winner_stats), (loser_team, loser_stats)):
+        rival = loser_team if club is winner_team else winner_team
+        report = record_rivalry(club, rival, club is winner_team, rows, GAME_STATE["players"])
+        if report and (club["id"] == GAME_STATE.get("user_team") or _is_human_team(club["id"])):
+            _add_inbox_message("board", "Vestiaire", "Rivalité · " + rival["name"], report, recipient=club["id"])
+        for _, _, key in pairs({row["position"]: row.get("player_id") for row in rows}):
+            a, b = key.split("|")
+            for pid, teammate in ((a, b), (b, a)):
+                if pid in GAME_STATE["players"] and teammate in GAME_STATE["players"]:
+                    bond = GAME_STATE["players"][pid].setdefault("partnerships", {}).setdefault(
+                        teammate, {"name": GAME_STATE["players"][teammate]["name"], "games": 0, "wins": 0})
+                    bond["games"] += 1
+                    bond["wins"] += int(club is winner_team)
         practice_together(club, {row["position"]: row.get("player_id") for row in rows if row.get("position")})
 
     # Extract match quality signals for K-factor
@@ -5994,6 +6007,13 @@ async def advance_to_next_split(change_team: bool = False):
     active_league = GAME_STATE.get("league", "LEC")
     signed_identities = {scouting_identity(player) for player in GAME_STATE["players"].values()}
     pool = GAME_STATE.get("erl_players") or {}
+    if new_year:
+        from career_development import age_prospects
+        age_prospects(pool)
+        for prospect in pool.values():
+            if prospect.get("is_newgen"):
+                prospect["transfer_value"] = market_value(prospect["rating"], prospect["age"], prospect["potential"], academy=True)
+                prospect["salary"] = annual_salary(prospect["rating"], prospect["age"], academy=True)
     GAME_STATE["erl_players"] = {
         pid: player for pid, player in pool.items() if scouting_identity(player) not in signed_identities
     }
