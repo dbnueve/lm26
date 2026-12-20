@@ -173,6 +173,23 @@ def reset_weekly_training_flags():
         player["training_done_this_week"] = False
 
 
+def scrim_review(report):
+    games = report.get("series") or [report]
+    lanes = [g["gold_diff_15"] for g in games if g.get("gold_diff_15") is not None]
+    leads = [g for g in games if (g.get("gold_diff_15") or 0) > 0]
+    lost_leads = sum(not g["won"] for g in leads)
+    if lost_leads:
+        advice = "Revoir les retours à la base et la préparation du prochain objectif après une avance."
+    elif lanes and sum(lanes) < 0:
+        advice = "Travailler la gestion des vagues et les premiers passages du jungler."
+    elif any(g.get("first_drake") is False for g in games):
+        advice = "Synchroniser le push de la botlane et la pose de vision avant le premier dragon."
+    else:
+        advice = "Tester une seconde composition avec les mêmes duos."
+    return {"games": len(games), "ahead": len(leads), "lost_leads": lost_leads,
+            "mean_gap": round(sum(lanes) / len(lanes)) if lanes else None, "advice": advice}
+
+
 def prepare_training_for_week(team, week, available_champions, simulate_scrim):
     key = program_key(week)
     if team.get("training_completed_week") == key:
@@ -232,6 +249,7 @@ def prepare_training_for_week(team, week, available_champions, simulate_scrim):
                 else:
                     report.update(simulate_scrim(session["opponent_id"], session["focus_lane"], picks))
                 report["opponent_id"] = session["opponent_id"]
+                report["review"] = scrim_review(report)
                 report["opponent_name"] = GAME_STATE["teams"][session["opponent_id"]]["name"]
                 practice_together(team, lineup, session["focus_lane"])
                 report["duo_focus"] = {"top": "TOP / JGL", "mid": "MID / JGL",

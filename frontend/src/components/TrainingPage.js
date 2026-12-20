@@ -131,6 +131,12 @@ function SessionReport({ report }) {
                 ))}
               </ul>
               {report.duo_focus && <p>Coordination travaillée · {report.duo_focus}</p>}
+              {report.review && <aside>
+                <strong>Bilan des scrims · {report.review.games} manche(s)</strong>
+                {report.review.mean_gap != null && <p>Écart moyen à 15 min · {signed(report.review.mean_gap)} or</p>}
+                {report.review.ahead > 0 && <p>Avances converties en victoire · {report.review.ahead - report.review.lost_leads}/{report.review.ahead}</p>}
+                <p>{report.review.advice}</p>
+              </aside>}
             </>
           )}
           <p>Dépense {formatMoney(report.cost)} €</p>
