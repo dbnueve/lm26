@@ -481,6 +481,7 @@ def comp_score(picks: list) -> float:
 def _lane_history(day, patch):
     from matchup_stats import professional_lanes
     table = {}
+    lineups = {}
     cutoff = patch_number(patch)
     for lane in professional_lanes():
         if not lane["date"] or lane["date"] >= day or not lane["patch"]:
@@ -488,6 +489,14 @@ def _lane_history(day, patch):
         if not (0, 0) < patch_number(lane["patch"]) <= cutoff:
             continue
         blue, red = lane["blue"], lane["red"]
+        for side, player in (("blue", blue), ("red", red)):
+            lineup = lineups.setdefault((lane["id"], side), [])
+            for ally in lineup:
+                pair = ("duo", *sorted((ally, player["champion"])))
+                record = table.setdefault(pair, [0, 0])
+                record[0] += 1
+                record[1] += int(player["won"])
+            lineup.append(player["champion"])
         gap = blue["gold15"]
         if gap is None:
             continue
@@ -497,6 +506,21 @@ def _lane_history(day, patch):
             values[0] += 1
             values[1] += delta
     return table
+
+
+def duo_bias(draft, champion, allies):
+    if not allies:
+        return 0
+    context = draft if draft.get("patch_date") and draft.get("patch") else patch_context(GAME_STATE)
+    history = _lane_history(context["patch_date"], context["patch"])
+    score = 0
+    for ally in allies:
+        name = ally.get("champion") if isinstance(ally, dict) else ally
+        if name:
+            games, wins = history.get(("duo", *sorted((name, champion))), (0, 0))
+            if games >= 5:
+                score += 12 * (wins - games / 2) / (games + 20)
+    return max(-3, min(3, score))
 
 
 def lane_evidence(draft, position, champion, enemies):
@@ -745,7 +769,7 @@ def ai_select_pick(draft: dict, needed_positions: list, get_meta_champions_fn) -
             if name in unavailable:
                 continue
             score = delta_analyzer(name, pos, my_picks, enemy_picks, needed_positions, step)
-            score += lane_evidence(draft, pos, name, enemy_picks)[0]
+            score += lane_evidence(draft, pos, name, enemy_picks)[0] + duo_bias(draft, name, my_picks)
             score += history.bias(name, "pick", step + 1)
             score += series_pick_score(starters.get(pos, {}), pos, name, draft, unavailable)[0]
             candidates.append((name, pos, score))

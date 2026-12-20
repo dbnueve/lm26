@@ -82,6 +82,19 @@ def adapt_plan(plan, previous, index, picks, enemies):
     def count(rows, trait):
         return sum(trait in CHAMP_TRAITS.get(row.get("champion"), ("", 0, ()))[2] for row in rows)
     result = dict(plan)
+    result["win_condition"] = ("side" if count(picks, "sp") and count(enemies, "tf") >= 2 else
+                               "five" if count(picks, "tf") >= 3 else
+                               "scale" if count(picks, "scl") >= 2 else "tempo")
+    if result["win_condition"] == "five":
+        result.update(dragon="contest", ahead="secure")
+    if previous:
+        own = previous.get(f"team{index+1}_stats") or []
+        # Protect the lane that lost the most farm in the last game.
+        deficits = {p["position"]: p.get("cs", 0) - q.get("cs", 0)
+                    for p in own for q in previous.get(f"team{2-index}_stats") or []
+                    if p["position"] == q["position"] and p["position"] in ("ADC", "MID", "TOP")}
+        if deficits and min(deficits.values()) < -30:
+            result["strong_side"] = {"TOP": "top", "MID": "mid", "ADC": "bot"}[min(deficits, key=deficits.get)]
     if count(picks, "sp") and count(enemies, "tf") >= 2:
         result.update(ahead="split", dragon="trade")
     if count(picks, "eg") > count(picks, "scl"):

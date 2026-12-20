@@ -53,7 +53,17 @@ class Match:
 
     def call(self, side):
         plan = self.plans[side]
-        return plan.get("ahead", "secure") if self.gap() * sign(side) >= 0 else plan.get("behind", "defend")
+        condition = plan.get("win_condition")
+        edge = self.gap() * sign(side)
+        if condition:
+            numbers = [sum(not p.dead_until for p in self.teams[s].values()) for s in (side, 3-side)]
+            if numbers[0] < numbers[1]:
+                return "defend"
+            if numbers[0] > numbers[1] + 1 and edge > -3000:
+                return "accelerate"
+            if condition == "scale" and self.t < 1500:
+                return "secure" if edge >= 0 else "defend"
+        return plan.get("ahead", "secure") if edge >= 0 else plan.get("behind", "defend")
 
     def event(self, kind, side, text, **fields):
         e = {"time": f"{self.t // 60}:{self.t % 60:02}", "second": self.t,

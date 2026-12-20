@@ -121,11 +121,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
       setSelectedChampion(null);
       setSelectedPosition(null);
 
-      if (response.data.phase === "complete") {
-        completeTimeoutRef.current = setTimeout(() => {
-          if (mountedRef.current) onComplete(response.data);
-        }, 1000);
-      } else if (response.data.current_turn === "user") {
+      if (response.data.phase !== "complete" && response.data.current_turn === "user") {
         fetchSuggestions();
       }
     } catch (e) {
@@ -272,6 +268,9 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
             {patchLabel && <div className="draft-grid-context">Patch {patchLabel}</div>}
           </div>
           <div className="draft-fullscreen-actions">
+            {!onMpAction && draftState?.phase === "complete" && (
+              <button className="btn btn-primary" onClick={() => onComplete(draftState)}>Valider les postes</button>
+            )}
             {selectedChampion && !isBanPhase && (
               <select aria-label="Rôle du champion" value={canConfirm ? selectedPosition : ""} onChange={event => setSelectedPosition(event.target.value)}>
                 <option value="">Choisir un rôle</option>
@@ -325,6 +324,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                     {name && <img loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} style={{ width: 24, height: 24, borderRadius: 2 }} onError={e => { e.currentTarget.style.display = "none"; }} />}
                     {name || "-"}
                   </div>
+
                 );
               })}
             </div>
@@ -342,6 +342,17 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                   }}>
                     {name && <img loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} style={{ width: 24, height: 24, borderRadius: 2 }} onError={e => { e.currentTarget.style.display = "none"; }} />}
                     {name || "-"}
+                    {pick && !onMpAction && draftState?.phase === "complete" && (
+                      <select aria-label={"Poste de " + name} style={{ marginLeft: "auto", maxWidth: 95 }}
+                        value={pick.position} onChange={event => {
+                          const target = event.target.value;
+                          setDraftState(prev => ({ ...prev, user_picks: prev.user_picks.map(p => ({
+                            ...p, position: p.position === target ? pick.position : p.position === pick.position ? target : p.position
+                          })) }));
+                        }}>
+                        {draftState.user_picks.map(p => <option key={p.position}>{p.position}</option>)}
+                      </select>
+                    )}
                   </div>
                 );
               })}
