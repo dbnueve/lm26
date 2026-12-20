@@ -68,6 +68,10 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
         )}
       </div>
 
+      {userTeam.academy_standings?.length > 0 && <details className="card" style={{padding:16}}>
+        <summary>Ligue des réserves · simulation hebdomadaire</summary>
+        {userTeam.academy_standings.map(row => <p key={row.club}>{row.club} · {row.wins} V · {row.games-row.wins} D</p>)}
+      </details>}
       {players.some(p => p.academy && !p.is_starter) && <section className="card" style={{ padding: 16 }}>
         <h3>Académie</h3>
         {loanError && <p role="alert">{loanError}</p>}
@@ -79,7 +83,7 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
             onClick={() => onSwapPlayers(p.id, players.find(q => q.position === p.position && q.is_starter).id)}>
             Promouvoir et titulariser
           </button>
-          {p.development_loan ? <span> En prêt · {p.development_loan.weeks} semaines · Retour aux playoffs</span>
+          {p.development_loan ? <span> En prêt · {p.development_loan.club} · {p.development_loan.wins || 0} V sur {p.development_loan.games || 0} matchs · {p.development_loan.weeks} semaines · Retour aux playoffs</span>
             : phase === "regular" && p.promised_role !== "starter" && <button className="btn-secondary" disabled={busy}
               onClick={() => loan(p)}>Prêt de développement · +0,15/semaine</button>}
         </div>)}

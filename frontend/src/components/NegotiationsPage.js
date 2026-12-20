@@ -577,6 +577,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
                 onClick={() => {
                   setSelectedPlayer(player);
                   setOfferAmount(player.asking_price);
+                  setContractYears(2);
                   setOfferSalary(player.asking_salary);
                   setRosterRole("starter");
                   setListIncumbent(false);
@@ -658,7 +659,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
                   Salaire annuel proposé au joueur
                   <input type="number" min={0} step="any" value={offerSalary}
                     onChange={e => { setOfferSalary(Math.max(0, Math.trunc(Number(e.target.value)))); setNegotiationResult(null); }} />
-                  <small>Demandé {formatMoney(rosterRole === "reserve" ? selectedPlayer.reserve_salary : selectedPlayer.asking_salary)}/an · Coût total {formatMoney(offerAmount + offerSalary * contractYears)}</small>
+                  <small>Demandé {formatMoney(selectedPlayer.term_salary[rosterRole][contractYears])}/an · Coût total {formatMoney(offerAmount + offerSalary * contractYears)}</small>
                   {marketBudget && <small>Marge estimée après offre {formatMoney(marketBudget.available - offerAmount - Math.ceil(offerSalary / 2))} €</small>}
                 </label>
                 <label style={{ display: "grid", gap: 5 }}>
@@ -666,7 +667,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
                   <select value={rosterRole} onChange={event => {
                     const role = event.target.value;
                     setRosterRole(role);
-                    setOfferSalary(role === "reserve" ? selectedPlayer.reserve_salary : selectedPlayer.asking_salary);
+                    setOfferSalary(selectedPlayer.term_salary[role][contractYears]);
                     setNegotiationResult(null);
                   }}>
                     <option value="starter">Titulaire</option>
@@ -687,7 +688,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
                     {[1, 2, 3].map(years => (
                       <button key={years}
                         className={contractYears === years ? "btn-primary" : "btn-secondary"}
-                        onClick={() => setContractYears(years)}
+                        onClick={() => { setContractYears(years); setOfferSalary(selectedPlayer.term_salary[rosterRole][years]); }}
                         style={{ flex: 1 }}
                         data-testid={"contract-" + years + "y"}
                       >

@@ -39,6 +39,14 @@ def requested_salary(player: dict, buyer: dict, *, starter: bool, academy: bool 
     return max(current, _rounded(baseline * (1 + premium)))
 
 
+def term_salary(player, buyer, starter, years):
+    base = requested_salary(player, buyer, starter=starter)
+    age = player.get("age") or 25
+    # Short commitments suit prospects, older players value security.
+    premium = .08 if (age <= 22 and years >= 3) or (age >= 27 and years == 1) else 0
+    return _rounded(base * (1 + premium))
+
+
 def academy_fee(player: dict, league: str) -> int:
     return market_value(player.get("rating", 70), player.get("age"), player.get("potential"), academy=True) * (
         1 if player.get("scouting_for", league) == league else 2
@@ -63,6 +71,9 @@ def recruitment_interest(player: dict, incumbent: dict | None, has_reserve: bool
     if not starter_committed and gain >= (2 if listed else 4):
         return gain, "starter"
     upside = player.get("potential", 0) - incumbent.get("rating", 0)
+    if ((incumbent.get("age") or 0) >= 27 or incumbent.get("contract_years") == 1) and (
+            (player.get("age") or 30) <= 22 and upside >= 3 and gain >= -8):
+        return 2 + upside // 2, "reserve"
     if listed and (gain >= -5 or upside >= 5):
         return max(1, gain + 6, upside // 2), "reserve"
     return None

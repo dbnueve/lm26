@@ -60,7 +60,7 @@ from inbox import (
     generate_weekly_board_message as _generate_weekly_board_message,
 )
 from transfer_market import (
-    annual_salary, market_value, asking_fee, requested_salary, academy_fee, committed_cost,
+    annual_salary, market_value, asking_fee, requested_salary, term_salary, academy_fee, committed_cost,
     offer_cash_required, recruitment_interest,
 )
 from scouting_pool import (available_prospects, catalogue_rating, evidence, identity as scouting_identity,
@@ -1423,6 +1423,7 @@ def initialize_game(league: str = "LEC"):
     GAME_STATE["current_split"] = 1
     GAME_STATE["season"] = 2026
     GAME_STATE.pop("player_rating_snapshot", None)
+    GAME_STATE.pop("academy_table", None)
     GAME_STATE.pop("simulated_champion_stats_year", None)
     GAME_STATE.pop("simulated_champion_roles_year", None)
     GAME_STATE["phase"] = "regular"
@@ -3350,6 +3351,8 @@ def _close_week(week):
     pending = [m for m in GAME_STATE["schedule"] if not m["played"]]
     if any(m["week"] <= week for m in pending):
         return
+    from academy import academy_round
+    academy_round(GAME_STATE, week)
     GAME_STATE["current_week"] = week + 1
     for club in GAME_STATE["teams"].values():
         for player in _market_roster(club):
@@ -3366,6 +3369,11 @@ def _close_week(week):
                 continue
             missed = 0 if player.get("is_starter") else player.get("bench_weeks", 0) + 1
             player["bench_weeks"] = missed
+            if missed == 4:
+                player["moral"] = max(0, player.get("moral", 75) - 8)
+                _add_inbox_message("board", player["name"], "Promesse non tenue",
+                                   "Quatre semaines sans titularisation. Je souhaite discuter d’un départ.",
+                                   recipient=club["id"])
             if missed == 2:
                 player["moral"] = max(0, player.get("moral", 75) - 5)
                 _add_inbox_message("board", player["name"], "Temps de jeu",
@@ -3752,6 +3760,8 @@ async def get_available_players():
                 "asking_price": asking_price,
                 "asking_salary": requested_salary(player, buyer, starter=True),
                 "reserve_salary": requested_salary(player, buyer, starter=False),
+                "term_salary": {role: {n: term_salary(player, buyer, role == "starter", n) for n in (1, 2, 3)}
+                                for role in ("starter", "reserve")},
             })
 
     return available
@@ -3961,7 +3971,7 @@ async def make_offer(offer: NegotiationOffer):
     )):
         raise HTTPException(409, "Le titulaire à mettre en vente a changé.")
 
-    wage_request = requested_salary(player, user_team, starter=starter)
+    wage_request = term_salary(player, user_team, starter, offer.contract_years)
     annual_wage = offer.offered_salary if offer.offered_salary is not None else wage_request
     if not _can_commit_market_offer(user_team, offer.offered_amount, annual_wage):
         raise HTTPException(status_code=400, detail="Budget insuffisant pour le transfert et la réserve salariale du premier split.")
@@ -4276,7 +4286,7 @@ async def accept_pending_negotiation(negotiation_id: str):
         _remove_pending(negotiation_id, "cancelled")
         save_state()
         raise HTTPException(409, "Le titulaire à mettre en vente a changé. L’offre doit être refaite.")
-    wage_request = requested_salary(player, buyer_team, starter=roster_role == "starter")
+    wage_request = term_salary(player, buyer_team, roster_role == "starter", neg.get("contract_years", 2))
     salary = neg.get("offered_salary", wage_request)
     if salary < wage_request:
         raise HTTPException(status_code=409, detail=f"Le joueur demande {wage_request:,} € par an.")
@@ -5066,7 +5076,11 @@ def loan_academy_player(player_id: str):
         raise HTTPException(409, "Prêt indisponible.")
     if not player.get("academy") or player.get("is_starter") or player.get("promised_role") == "starter":
         raise HTTPException(409, "Seul un remplaçant de l’académie sans promesse de titularisation peut partir.")
-    player["development_loan"] = {"season": GAME_STATE["season"], "split": GAME_STATE["current_split"],
+    from academy import host_for
+    host = host_for(GAME_STATE, player, set(GAME_STATE.get("_mp_user_team_ids") or ()))
+    if not host:
+        raise HTTPException(409, "Aucune place disponible à ce poste dans les réserves.")
+    player["development_loan"] = {"host": host, "club": GAME_STATE["teams"][host]["name"], "season": GAME_STATE["season"], "split": GAME_STATE["current_split"],
                                   "weeks": 0, "start_week": GAME_STATE["current_week"]}
     save_state()
     return player["development_loan"]
@@ -5922,6 +5936,7 @@ async def advance_to_next_split(change_team: bool = False):
         "fearless_excluded": [],
     }
     
+    GAME_STATE.pop("academy_table", None)
     # Rebuild teams and AI rosters
     GAME_STATE["teams"] = {}
     GAME_STATE["players"] = {pid: p for pid, p in previous_players.items() if p.get("team_id") is None}
@@ -5937,6 +5952,7 @@ async def advance_to_next_split(change_team: bool = False):
         team_id = team_data["id"]
         previous = previous_teams.get(team_id, {})
         team = {**team_data, **previous, "wins": 0, "losses": 0, "roster": []}
+        team.pop("academy_standings", None)
         _init_team_finances(team)
         if new_year:
             team["season_income"] = team["season_expenses"] = 0
