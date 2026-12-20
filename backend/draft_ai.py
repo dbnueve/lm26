@@ -618,6 +618,32 @@ def calculate_draft_advantage(user_draft: dict, user_team_id: str, opponent_team
     return max(-12.0, min(12.0, advantage))
 
 
+def series_threats(match, side):
+    """Track dangerous roles. Fearless has already removed the previous champions."""
+    threats = {}
+    for game in (match or {}).get("games", []):
+        for p in game.get(f"team{side}_stats", []):
+            margin = p.get("kills", 0) + p.get("assists", 0) * .35 - p.get("deaths", 0)
+            if margin >= 4:
+                role = p["position"]
+                threats[role] = min(16, threats.get(role, 0) + round(margin))
+    return threats
+
+
+def flex_assignment(picks, meta, score):
+    """Keep pick order fixed, change roles only if both are known flexes and gain comfort."""
+    eligible = {role: {c["name"] for c in champs} for role, champs in meta.items()}
+    for i, first in enumerate(picks):
+        for other in picks[i+1:]:
+            a, b = first["position"], other["position"]
+            x, y = first["champion"], other["champion"]
+            if y not in eligible.get(a, ()) or x not in eligible.get(b, ()):
+                continue
+            gain = score(a, y) + score(b, x) - score(a, x) - score(b, y)
+            if gain > .25:
+                first["position"], other["position"] = b, a
+
+
 def ai_select_ban(draft: dict, get_meta_champions_fn) -> Optional[str]:
     """Sequence-aware ban selection."""
     step = draft["step"]
@@ -658,6 +684,7 @@ def ai_select_ban(draft: dict, get_meta_champions_fn) -> Optional[str]:
             weight -= 20
         if champ_pos and champ_pos in opp_needed_positions:
             weight += 8
+            weight += draft.get("series_threats", {}).get(champ_pos, 0)
 
         if step <= 5:
             if name in opp_pool and champ_pos not in opp_filled_positions:

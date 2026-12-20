@@ -39,7 +39,7 @@ from match_items import with_player_gold
 from grid_draft_history import history as grid_draft_history, profile_for as grid_draft_profile, pick_order
 from draft_ai import (
     CHAMP_TRAITS, SYNERGY_PAIRS, COUNTER_MAP, DRAFT_SEQUENCE, META_LOOKUP,
-    comp_score, delta_analyzer, calculate_draft_advantage,
+    comp_score, delta_analyzer, calculate_draft_advantage, flex_assignment, series_threats,
     ai_select_ban as _ai_select_ban, ai_select_pick as _ai_select_pick,
     _get_team_champ_pool, _get_team_champ_pool_by_pos, _get_current_opponent_id,
     _starter_map, series_pick_score, lane_evidence,
@@ -4728,6 +4728,14 @@ def _run_enemy_draft_turns(draft):
         draft["step"] = step
     draft["phase"] = _draft_phase_name(draft)
     draft["current_turn"] = _solo_draft_turn(draft, step)[0] if step < len(DRAFT_SEQUENCE) else None
+    if step >= len(DRAFT_SEQUENCE) and len(draft["enemy_picks"]) == 5:
+        players = GAME_STATE["players"]
+        roster = GAME_STATE["teams"].get(draft.get("enemy_team_id"), {}).get("roster", ())
+        starters = preferred_lineup(roster, players)
+        def comfort(role, champion):
+            player = players.get(starters.get(role), {})
+            return (mastery(player, role, champion) or 40) / 100
+        flex_assignment(draft["enemy_picks"], meta, comfort)
 
 
 @api_router.post("/draft/start")
@@ -4764,6 +4772,7 @@ async def draft_start(body: DraftStartRequest = DraftStartRequest()):
         "fearless_excluded": fearless,
         "best_of": (match or {}).get("best_of", 1),
         "game_number": len((match or {}).get("games") or []) + 1,
+        "series_threats": series_threats(match, 1 if side == "blue" else 2),
         **context,
     }
     _run_enemy_draft_turns(draft)
