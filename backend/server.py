@@ -2870,6 +2870,13 @@ def _distribute_split_prize_money(bracket: dict):
 
 def start_playoffs():
     """Initialize playoffs bracket (6-team default, 10-team for LPL)."""
+    for player in GAME_STATE["players"].values():
+        loan = player.pop("development_loan", None)
+        if loan:
+            player["last_loan"] = loan
+            _add_inbox_message("board", "Académie", f"Retour de prêt · {player['name']}",
+                               f"{loan['weeks']} semaines de développement. Le joueur est disponible pour les playoffs.",
+                               recipient=player["team_id"])
     teams = ranked_teams(GAME_STATE)
     n = _playoffs_qualifier_count()
     qualified = [t["id"] for t in teams[:n]]
@@ -3342,7 +3349,10 @@ def _close_week(week):
                 base = player["rating"] - player.get("training_bonus", 0)
                 room = max(0, (player.get("potential") or base) - base)
                 earned = player.get("training_progress", 0)
-                player["training_progress"] = max(earned, min(room, round(earned + .08, 2)))
+                loan = player.get("development_loan")
+                if loan:
+                    loan["weeks"] += 1
+                player["training_progress"] = max(earned, min(room, round(earned + (.15 if loan else .08), 2)))
                 apply_training_rating(player, base)
             if player.get("promised_role") != "starter":
                 continue
@@ -4178,18 +4188,16 @@ def _publish_ai_market_offers(seller):
         return {"offers": 0, "already_simulated": True}
 
     options = _market_bids(seller, _market_roster(seller), GAME_STATE["teams"].values())
-    used_players = set()
     used_buyers = set()
     for _, player, buyer, fee, salary, role in options:
-        if player["id"] in used_players or buyer["id"] in used_buyers:
+        if buyer["id"] in used_buyers:
             continue
         _send_market_bid(seller, player, buyer, fee, salary, role)
-        used_players.add(player["id"])
         used_buyers.add(buyer["id"])
-        if len(used_players) == 2:
+        if len(used_buyers) == 2:
             break
     seller["last_market_offers"] = window
-    return {"offers": len(used_players), "already_simulated": False}
+    return {"offers": len(used_buyers), "already_simulated": False}
 
 
 @api_router.post("/negotiations/advance")
@@ -5040,6 +5048,22 @@ async def set_team_training_plan(request: TeamTrainingPlanRequest):
 
 # Roster Management
 
+@api_router.post("/roster/loan/{player_id}")
+def loan_academy_player(player_id: str):
+    team = _weekly_training_team()
+    player = GAME_STATE["players"].get(player_id)
+    if not player or player.get("team_id") != team["id"] or player_id not in team["roster"]:
+        raise HTTPException(404, "Joueur introuvable dans cet effectif.")
+    if GAME_STATE.get("phase") != "regular" or player.get("development_loan"):
+        raise HTTPException(409, "Prêt indisponible.")
+    if not player.get("academy") or player.get("is_starter") or player.get("promised_role") == "starter":
+        raise HTTPException(409, "Seul un remplaçant de l’académie sans promesse de titularisation peut partir.")
+    player["development_loan"] = {"season": GAME_STATE["season"], "split": GAME_STATE["current_split"],
+                                  "weeks": 0, "start_week": GAME_STATE["current_week"]}
+    save_state()
+    return player["development_loan"]
+
+
 @api_router.post("/roster/swap")
 async def swap_roster(request: RosterSwapRequest):
     """Swap starter/sub status between two players"""
@@ -5052,6 +5076,8 @@ async def swap_roster(request: RosterSwapRequest):
     if player1["team_id"] != GAME_STATE["user_team"] or player2["team_id"] != GAME_STATE["user_team"]:
         raise HTTPException(status_code=400, detail="Not your players")
     
+    if player1.get("development_loan") or player2.get("development_loan"):
+        raise HTTPException(409, "Joueur en prêt jusqu’aux playoffs.")
     if player1["position"] != player2["position"]:
         raise HTTPException(status_code=400, detail="Players must have same position")
     

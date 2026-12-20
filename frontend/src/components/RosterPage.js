@@ -3,10 +3,26 @@ import { AnimatePresence } from "framer-motion";
 import { X, ArrowsClockwise } from "@phosphor-icons/react";
 import PlayerCard from "./PlayerCard";
 import PlayerDetailModal from "./PlayerDetailModal";
+import { API_CLIENT } from "../shared";
 
 const POSITIONS = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 
-const RosterPage = ({ userTeam, onSwapPlayers }) => {
+const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
+  const [loanError, setLoanError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const loan = async p => {
+    if (!window.confirm("Prêter " + p.name + " jusqu’aux playoffs ? Le club garde son salaire à charge et le joueur sera indisponible.")) return;
+    setBusy(true);
+    setLoanError("");
+    try {
+      await API_CLIENT.post("/roster/loan/" + encodeURIComponent(p.id));
+      await refresh();
+    } catch (e) {
+      setLoanError(e.response?.data?.detail || "Prêt impossible.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const [swapMode, setSwapMode]             = useState(false);
   const [selectedForSwap, setSelectedForSwap] = useState(null);
   const [detailPlayer, setDetailPlayer]     = useState(null);
@@ -54,19 +70,23 @@ const RosterPage = ({ userTeam, onSwapPlayers }) => {
 
       {players.some(p => p.academy && !p.is_starter) && <section className="card" style={{ padding: 16 }}>
         <h3>Académie</h3>
+        {loanError && <p role="alert">{loanError}</p>}
         <p>Développement hebdomadaire · Une titularisation marque la promotion en équipe première.</p>
         {players.filter(p => p.academy && !p.is_starter).map(p => <div key={p.id} style={{ marginTop: 10 }}>
           {p.position} · {p.name} · {(p.training_progress || 0).toFixed(2)} point(s) de progression
           <button type="button" className="btn-secondary" style={{ marginLeft: 12 }}
-            disabled={!players.some(q => q.position === p.position && q.is_starter)}
+            disabled={busy || !!p.development_loan || !players.some(q => q.position === p.position && q.is_starter)}
             onClick={() => onSwapPlayers(p.id, players.find(q => q.position === p.position && q.is_starter).id)}>
             Promouvoir et titulariser
           </button>
+          {p.development_loan ? <span> En prêt · {p.development_loan.weeks} semaines · Retour aux playoffs</span>
+            : phase === "regular" && p.promised_role !== "starter" && <button className="btn-secondary" disabled={busy}
+              onClick={() => loan(p)}>Prêt de développement · +0,15/semaine</button>}
         </div>)}
       </section>}
       {/* Position sections */}
       {POSITIONS.map(pos => {
-        const posPlayers = players.filter(p => p.position === pos);
+        const posPlayers = players.filter(p => p.position === pos && !p.development_loan);
         if (!posPlayers.length) return null;
         return (
           <div key={pos}>

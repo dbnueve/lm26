@@ -761,6 +761,8 @@ function App() {
 
         {currentPage === "roster" && userTeamData && (
           <RosterPage
+            phase={gameState.phase}
+            refresh={loadGameData}
             userTeam={userTeamData}
             onSwapPlayers={handleSwapPlayers}
           />
