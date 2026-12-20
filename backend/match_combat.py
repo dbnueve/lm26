@@ -2,6 +2,7 @@
 from math import dist, exp
 
 from match_economy import distribute_income, shutdown_bonus
+from draft_ai import CHAMP_TRAITS
 
 KILL_WEIGHT = {"TOP": 1.05, "JUNGLE": 1, "MID": 1.4, "ADC": 1.8, "SUPPORT": .32}
 TARGET_WEIGHT = {"TOP": 1.2, "JUNGLE": 1, "MID": .85, "ADC": 1, "SUPPORT": 1.35}
@@ -52,6 +53,7 @@ class Combat:
         killer = rng.choices(allies, [KILL_WEIGHT[p.role] * (1 + p.power / 50)
                                       * (1 + (p.skill("aggression") - 75) / 160) for p in allies])[0]
         victim = rng.choices(victims, [TARGET_WEIGHT[p.role] * (1 + (75 - p.skill("survival")) / 110)
+                                       * (1.7 - p.health / 140) * (.8 if p.flash_ready <= game.t else 1)
                                        for p in victims])[0]
         opp = game.teams[killer.side][victim.role]
         bounty = shutdown_bonus(victim.streak, victim.shop.earned - opp.shop.earned)
@@ -93,7 +95,12 @@ class Combat:
         tempo = 1.8 if plan.get("game_timing") == phase else 0
         # Power is measured before this engagement. Unspent gold has no effect.
         items_and_skill = sum(p.power for p in participants) / len(participants)
-        return (.52 * g.powers[side] + 6.5 * len(participants) + (1.65 if g.t >= 1200 else 1.0) * items_and_skill
+        readiness = 0
+        for p in participants:
+            _, cc, tags = CHAMP_TRAITS.get(p.row.get("champion"), ("", 0, ()))
+            readiness += (p.health - 100) / 17 + .7 * (p.flash_ready <= g.t)
+            readiness += (1 + cc * .35 + .7 * ("tf" in tags and len(participants) >= 3)) * (p.ultimate_ready <= g.t)
+        return (readiness / len(participants) + .52 * g.powers[side] + 6.5 * len(participants) + (1.65 if g.t >= 1200 else 1.0) * items_and_skill
                 + 1.6 * min(2, vision) + tempo + 4.5 * (g.baron[side] > g.t)
                 + 6 * (g.elder[side] > g.t) + g.dragons[side] * .6)
 
@@ -121,9 +128,20 @@ class Combat:
         }
         self.fights.append(contest)
         self.recent[location] = g.t
-        for group in groups.values():
-            for p in group:
-                p.row["damage"] += round(rng.uniform(520, 1340) * (1 + p.power / 26) * KILL_WEIGHT[p.role])
+        contest["spells"] = []
+        for p in participants:
+            _, cc, tags = CHAMP_TRAITS.get(p.row.get("champion"), ("", 0, ()))
+            ult = p.ultimate_ready <= g.t
+            if ult:
+                p.ultimate_ready = g.t + max(60, 110 + 5 * cc - g.t // 40)
+            damage = rng.uniform(520, 1340) * (1 + p.power / 26) * KILL_WEIGHT[p.role]
+            p.row["damage"] += round(damage * (1.15 if ult else .92))
+            lost = (48 if p.side == loser else 25) * (.75 if "tank" in tags else 1)
+            flash = p.flash_ready <= g.t and p.health - lost < 40
+            if flash:
+                p.flash_ready = g.t + 300
+            p.health = max(1, round(p.health - lost * (.6 if flash else 1)))
+            contest["spells"].append({"side": p.side, "role": p.role, "ultimate": ult, "flash": flash})
         # Return kills occur before the winning side cleans up. Preserve a surviving victor.
         losses = min(len(groups[winner]) - 1, rng.choices((0, 1, 2), (.64, .31, .05))[0] if major
                      else int(rng.random() < .16))
@@ -134,4 +152,5 @@ class Combat:
         for _ in range(deaths):
             self.kill(groups[winner], groups[loser], location)
         contest["casualties"] = [losses, deaths] if winner == 1 else [deaths, losses]
+        contest["health_after"] = [p.health for p in participants]
         return winner

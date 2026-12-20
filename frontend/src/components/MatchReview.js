@@ -47,6 +47,11 @@ export function FightRow({ fight, blue }) {
     <div>Avant le combat · {gap > 0 ? "+" : ""}{gap.toLocaleString("fr-FR")} or</div>
     <div>Votre équipe / adversaire · Objets terminés {pair("replay_cores")} · Balises proches {pair("vision")} · Morts {pair("casualties")}</div>
     <small>{fight.participants[us].join(", ")} contre {fight.participants[1-us].join(", ")}</small>
+    {[us, 1-us].map(side => {
+      const flashes = fight.spells?.filter(s => s.side === side + 1 && s.flash);
+      const ults = fight.spells?.filter(s => s.side === side + 1 && s.ultimate);
+      return flashes && <small key={side}>{side === us ? "Nous" : "Adversaire"} · Ultimes {ults.length} · Flash {flashes.map(s => s.role).join(", ") || "—"}</small>;
+    })}
   </article>;
 }
 

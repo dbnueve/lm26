@@ -45,6 +45,7 @@ class Match:
         self.lane_edge = {lane: rng.gauss(0, .21) for lane in LANES}
         self.control = {}
         self.outposts = Counter()
+        self.camp_ready = {point: 80 for points in CAMPS.values() for point in points}
         self.observe()
 
     def gap(self):
@@ -151,7 +152,9 @@ class Match:
                 idx = min(5, max(0, (t - 50) // 20)) if t < 150 else (t // 20) % 6
                 if plan.get("jungle_pathing") == "bot_to_top":
                     idx = 5 - idx
-                return camps[idx], "camp"
+                available = [point for point in camps if self.camp_ready[point] <= max(80, t + 10)]
+                if available:
+                    return min(available, key=lambda point: math.dist(point, p.xy) + .8 * math.dist(point, camps[idx])), "camp"
             lane_name = plan.get("strong_side") if t % 180 < 90 else "mid"
         elif role == "SUPPORT" and 200 < t < 900 and (t // 60) % 3 == 1:
             lane_name = {"roam_top": "top", "roam_mid": "mid"}.get(
@@ -175,6 +178,12 @@ class Match:
                 goal = (goal[0] + rng.uniform(-offset, offset) - sign(p.side) * 1.8,
                         goal[1] + rng.uniform(-offset, offset) + sign(p.side) * 1.8)
             p.move(t, goal, job, reset=regular or retreat)
+            if p.job == "camp" and not p.dead_until and self.camp_ready[goal] <= t:
+                self.camp_ready[goal] = t + 120
+                p.camps += 1
+                p.row["camps_cleared"] = p.camps
+                if p.replay:
+                    p.row.setdefault("camp_log", []).append([t, *goal, t + 120])
         self.combat.vision()
 
     def farm(self):
@@ -188,13 +197,14 @@ class Match:
             role = p.role
             if role == "SUPPORT":
                 cs = int(rng.random() < .51)
-                income = (30 if t < 900 else 19) + cs * 17
+                income = (32 if t < 900 else 21) + cs * 17
                 xp = 214
             else:
                 active = p.job in LANES or p.job == "camp"
                 farm = p.skill("farm") * .65 + p.skill("lane") * .35
                 if role == "JUNGLE":
-                    target = 5.65 if p.job == "camp" else 4.85 if active else 3.95
+                    target = (4.85 if active else 3.95) + min(2, p.camps - p.row.get("rewarded_camps", 0)) * .7
+                    p.row["rewarded_camps"] = p.camps
                     value = 25
                 else:
                     target = (5.5 if active else 3.7) + (.44 if role == "ADC" else .1 if role == "MID" else .37)
@@ -205,7 +215,7 @@ class Match:
                 cs = min(7, max(0, round(rng.gauss(target + (farm - 75) * .026, .83))))
                 # When outer towers fall, the winning team can collect enemy camps and safer waves.
                 control = max(-4, min(4, self.outposts[p.side] - self.outposts[3 - p.side]))
-                income = max(0, cs * value + control * ((10 if role == "JUNGLE" else 6) if t > 1500 else 3))
+                income = max(0, cs * value + control * ((10 if role == "JUNGLE" else 6) if t > 1500 else 2))
                 xp = 102 + cs * 47
             p.row["cs"] += cs
             p.shop.credit(income)
@@ -233,8 +243,11 @@ class Match:
         if not secured:
             return
         # A jungler in range may steal the objective only while still alive.
-        if (groups[3 - winner] and self.teams[3 - winner]["JUNGLE"] in groups[3 - winner]
-                and self.rng.random() < (.08 if self.teams[winner]["JUNGLE"] in secured else .28)):
+        smites = [p for side in SIDES for p in groups[side] if p.role == "JUNGLE" and p.smite_ready <= t]
+        for jungler in smites:
+            jungler.smite_ready = t + 90
+        if (self.teams[3 - winner]["JUNGLE"] in smites
+                and self.rng.random() < (.08 if self.teams[winner]["JUNGLE"] in smites else .28)):
             winner = 3 - winner
             secured = groups[winner]
         event = self.event(kind, winner, f"{OBJECTIVES[kind]} sécurisé", capture_positions=[p.role for p in secured],
@@ -295,7 +308,7 @@ class Match:
             pressure += sign(attacker) * (.52 + .1 * (self.baron[attacker] > t))
         elif not all(counts.values()) and not any(counts.values()):
             pressure = 0 if self.siege else -.06 * lane.progress
-        lane.step(max(-.65, min(.65, pressure)))
+        lane.advance_wave(t, pressure, counts, push)
         side = 1 if lane.progress > 0 else 2
         if abs(lane.progress - lane.limit(side)) > .35 or t < 340:
             return

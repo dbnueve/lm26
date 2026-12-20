@@ -37,6 +37,9 @@ class Lane:
     def __init__(self, name):
         self.name = name
         self.progress = 0
+        self.stack = 0
+        self.mode = "neutral"
+        self.next_wave = 90
         self.towers = {1: 0, 2: 0}
         self.inhibitor_until = {1: 0, 2: 0}
         self.health = {1: 100, 2: 100}
@@ -50,6 +53,23 @@ class Lane:
 
     def step(self, pressure):
         self.progress = max(self.limit(2), min(self.limit(1), self.progress + pressure))
+
+    def advance_wave(self, t, pressure, counts, pushing):
+        if t >= self.next_wave:
+            self.next_wave = t + 30
+            edge = counts[1] - counts[2]
+            self.stack = max(-3, min(3, self.stack + (1 if edge > 0 else -1 if edge < 0 else 0)))
+            if not edge and self.stack:
+                self.stack -= 1 if self.stack > 0 else -1
+        if not pushing and counts[1] == counts[2] == 1 and .45 < abs(self.progress) < .75 and abs(pressure) < .16:
+            self.mode = "freeze"
+            pressure *= .15
+        else:
+            self.mode = "slow_push" if self.stack else "neutral"
+        self.step(max(-.65, min(.65, pressure + self.stack * .023)))
+        if self.progress in (self.limit(1), self.limit(2)):
+            self.mode = "crash"
+            self.stack = 0
 
     def target(self, side, second, guards):
         colour = "red" if side == 1 else "blue"
@@ -83,6 +103,11 @@ class Participant:
         self.last_kill = -100
         self.multi = 0
         self.xp = 0
+        self.health = 100
+        self.flash_ready = 0
+        self.ultimate_ready = 360
+        self.smite_ready = 0
+        self.camps = 0
         if replay:
             row.update(route=[[0, *self.xy, "base"]], wards=[], gold_timeline=[], item_timeline=self.shop.snapshots)
 
@@ -108,6 +133,7 @@ class Participant:
             route.append([t, *coords, label])
 
     def die(self, t):
+        self.health = 0
         self.row["deaths"] += 1
         self.dead_until = t + respawn_delay(t)
         self.streak = 0
@@ -119,6 +145,7 @@ class Participant:
             if self.dead_until > t:
                 return
             self.xy = BASE[self.side]
+            self.health = 100
             self.shop.visit(self.dead_until, "respawn")
             self.record(self.dead_until, "respawn")
             elapsed = t - self.dead_until
@@ -126,12 +153,22 @@ class Participant:
         elif reset and self.shop.can_recall(t):
             self.record(t - 8, "recall")
             self.xy = BASE[self.side]
+            self.health = 100
             self.shop.visit(t, "recall")
             self.record(t, "base")
             return
         if elapsed <= 0:
             return
         x, y = self.xy
+        self.health = min(100, self.health + 5)
+        if job in ("top", "bot") and dist(self.xy, goal) > 31:
+            # Follow the lane out of the fountain instead of crossing the jungle diagonally.
+            road = ROADS[job][::sign(self.side)]
+            if dist(self.xy, BASE[self.side]) < 22 or min(dist(self.xy, pt) for pt in road) < 6:
+                ahead = [pt for pt in road if dist(pt, goal) + 4 < dist(self.xy, goal) and dist(pt, self.xy) > 11]
+                if ahead:
+                    goal = min(ahead, key=lambda pt: dist(self.xy, pt))
+                    job = "rotation"
         speed = 2.15 if dist(self.xy, BASE[self.side]) < 22 else 1.65
         length = dist(self.xy, goal)
         if length > elapsed * speed:
