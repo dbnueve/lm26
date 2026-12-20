@@ -12,7 +12,7 @@ from statistics import median, quantiles
 
 from match_economy import event_second
 from match_items import is_completed_item, catalogue_for
-from simulation import generate_detailed_events, generate_kill_totals, generate_player_stats, simulate_match_phases
+from live_match import play_match
 
 ROOT = Path(__file__).resolve().parent
 ROLES = dict(zip(("top", "jng", "mid", "bot", "sup"), ("TOP", "JUNGLE", "MID", "ADC", "SUPPORT")))
@@ -155,53 +155,54 @@ def verify_replay(game, events, gold, blue, red):
                 raise ValueError(f"KDA mismatch in team {team} at {role}: {actual}")
             if any(s["second"] > event_second(finish) for s in player.get("item_timeline", ())):
                 raise ValueError("Purchase after Nexus destruction")
-    for fight in game["phases"][-1]["contests"]:
-        second = fight["minute"] * 60
-        point = gold[fight["minute"]]
-        if second > event_second(finish) or fight["gold_gap"] != point["g1"] - point["g2"]:
-            raise ValueError("Fight outside replay or gold mismatch")
+    frames = {row[0]: row for row in game["economy_frames"]}
+    for point in gold[1:]:
+        frame = frames[point["second"]]
+        if (sum(frame[1:6]), sum(frame[6:11])) != (point["g1"], point["g2"]):
+            raise ValueError("Individual replay income differs from the minute totals")
+    for fight in game["engagements"]:
+        second = fight["second"]
+        if second > event_second(finish):
+            raise ValueError("Fight outside replay")
         for index, roster in enumerate((blue, red)):
-            if not fight["replay_roles"]:
-                continue
-            held = 0
+            held = value = 0
             for player in roster:
-                if player["position"] in fight["replay_roles"]:
-                    inventory = [s for s in player["item_timeline"] if s["second"] <= second]
-                    if inventory:
-                        held += inventory[-1]["cores"]
-            if held != fight["replay_cores"][index]:
+                if player["position"] in fight["participants"][index]:
+                    snap = next((s for s in reversed(player["item_timeline"]) if s["second"] <= second), {})
+                    held += snap.get("cores", 0)
+                    value += snap.get("value", 0)
+            if (held, value) != (fight["replay_cores"][index], fight["inventory_value"][index]):
                 raise ValueError("Fight inventory differs from replay")
+    for event in events:
+        if not (event.get("structure_id") or event["type"] in ("drake", "herald", "baron", "elder")):
+            continue
+        roster = blue if event["team"] == 1 else red
+        if not event.get("capture_positions"):
+            raise ValueError("Empty capture")
+        for role in event["capture_positions"]:
+            player = next(p for p in roster if p["position"] == role)
+            _, x, y, job = next(p for p in player["route"] if p[0] == event_second(event))
+            if job in ("dead", "base", "respawn") or (x-event["x"])**2 + (y-event["y"])**2 > 11.1**2:
+                raise ValueError(f"Absent attacker {role} at {event}")
 
 
 def simulate(draft, values, roles, completed, power=(80, 80), version=None):
-    plans = [{"version": version, "picks": draft[side]} for side in ("blue", "red")]
-    game = simulate_match_phases(*power, plans=plans)
-    duration, winner = game["duration"], game["winner"]
-    k1, k2 = generate_kill_totals(duration, winner == 1)
-    blue = generate_player_stats({}, {}, "blue", winner == 1, duration, k1, k2, dict, draft["blue"])
-    red = generate_player_stats({}, {}, "red", winner == 2, duration, k2, k1, dict, draft["red"])
-    for player in blue + red:
-        player["shop_version"] = version
-    events, gold = generate_detailed_events(game["phases"], blue, red, duration, winner, game["events"])
+    blue, red = [[dict(p, shop_version=version, player_name=p["position"]) for p in draft[side]]
+                 for side in ("blue", "red")]
+    game = play_match(power, blue, red)
+    winner = game["winner"]
+    events, gold = game["events"], game["gold_timeline"]
     verify_replay(game, events, gold, blue, red)
     end = max(event_second(event) for event in events if event["type"] == "game_end")
     add(values, "duration", end / 60)
     add(values, "gold15", abs(gold[15]["g1"] - gold[15]["g2"]))
-    if len(gold) > 25:
+    if end >= 1500:
         add(values, "gold25", abs(gold[25]["g1"] - gold[25]["g2"]))
     add(values, "gold_final", abs(gold[-1]["g1"] - gold[-1]["g2"]))
     counts = Counter(event["type"] for event in events)
     eliminations = [event for event in events if event.get("killer_position")]
     add(values, "kills", len(eliminations))
-    contest = game["phases"][-1]["contests"][0]
-    for roster, shop in zip((blue, red), contest["projected_shop"]):
-        for player in roster:
-            role = player["position"]
-            if role not in contest["compared_roles"]:
-                continue
-            held = next((snapshot["cores"] for snapshot in reversed(player.get("item_timeline", []))
-                         if snapshot["second"] <= contest["minute"] * 60), 0)
-            add(values, "shop_error", shop[role]["cores"] - held)
+    add(values, "engagements", len(game["engagements"]))
     add(values, "kill_gap", abs(sum(p["kills"] for p in blue) - sum(p["kills"] for p in red)))
     for minute in (15, 25):
         if end < minute * 60:
@@ -341,12 +342,8 @@ def report(export, oracle, samples, seed, power_mode="neutral", partition="all")
     entries = sum(pro["inventory_entries"])
     covered = entries - sum(unclassified.values())
     yield "## Objets terminés par joueur"
-    errors = sim["shop_error"]
-    if errors:
-        yield (f"Au premier combat de contrôle, le nombre projeté correspond au replay pour "
-               f"{errors.count(0)}/{len(errors)} joueurs comparables ({errors.count(0)/len(errors):.1%}). "
-               f"Erreur absolue moyenne · {sum(map(abs, errors))/len(errors):.2f} objet. "
-               f"Biais moyen · {sum(errors)/len(errors):+.2f} objet.")
+    yield (f"Inventaires équipés vérifiés sur les deux camps lors de {sum(sim['engagements'])} combats. "
+           "Les participations aux prises d’objectifs et de structures sont vérifiées sur les trajectoires.")
     if entries:
         yield f"Couverture du catalogue {item_patch} · {covered}/{entries} entrées GRID reconnues ({covered/entries:.1%})."
     yield ""

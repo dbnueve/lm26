@@ -83,7 +83,7 @@ export function playerDeathWindows(events, team, player, index, deathTimer = dea
         || !isParticipant(event, "victim", player, role)) continue;
     const second = event.second ?? parseSec(event.time);
     if (second < (deaths[deaths.length - 1]?.respawnSec ?? 0)) continue;
-    deaths.push({ deathSec: second, respawnSec: second + deathTimer(second) });
+    deaths.push({ deathSec: second, respawnSec: event.respawn_second ?? second + deathTimer(second) });
   }
   return deaths;
 }
@@ -266,6 +266,10 @@ export function simulateMapMovement({ points: landmarks, events, teams, endSec, 
       const opposingPlayer = opposingRoster.find(candidate => roleOf(candidate.position) === role);
       const tasks = [];
       const deaths = playerDeathWindows(matches, team, player, index, deathTimer);
+      if (player.route?.length) {
+        result[teamNumber + ":" + index] = recordedMovement(player.route, deaths, endSec);
+        return;
+      }
       if (finish && attackers === 3 - team) {
         const lane = finish.lane || breach?.lane || "mid";
         const fallBack = firstNexusTower?.second ?? finish.second - 20;
@@ -436,6 +440,21 @@ export function simulateMapMovement({ points: landmarks, events, teams, endSec, 
     });
   }
   return result;
+}
+
+export function recordedMovement(route, deaths, endSec) {
+  const positions = [], teleports = [];
+  let i = 0;
+  for (let second = 0; second <= endSec; second++) {
+    while (route[i + 1]?.[0] <= second) i++;
+    const [start, x, y, job] = route[i];
+    const next = route[i + 1];
+    if (start === second && (job === "base" || job === "respawn")) teleports.push(second);
+    const jump = next && (next[3] === "base" || next[3] === "respawn");
+    positions.push(!next || jump ? { x, y } :
+      interpolate({ x, y }, { x: next[1], y: next[2] }, (second - start) / (next[0] - start)));
+  }
+  return { positions, deaths, teleports };
 }
 
 export function movementPosition(movement, second) {

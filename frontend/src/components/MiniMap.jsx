@@ -859,6 +859,7 @@ export default function MiniMap({
   rightNum      = 2,
   visibleEvents = [],
   movementEvents = visibleEvents,
+  vision = 0, waves,
   endSec        = 3600,
   matchSec      = 0,
   size          = 160,
@@ -879,6 +880,23 @@ export default function MiniMap({
 
   const iconSize = Math.min(maxIconSize, Math.round(size * 0.12));
   const championIconSize = Math.round(iconSize * 0.62);
+  const wave = waves?.findLast(row => row[0] <= matchSec);
+  const sight = [];
+  const wards = [];
+  for (const [team, players] of [[leftNum, leftStats], [rightNum, rightStats]]) {
+    if (vision && team !== vision) continue;
+    players.forEach((player, index) => {
+      const path = movement[team + ":" + index];
+      if (vision && !activeDeathAt(path.deaths, matchSec)) sight.push({...movementPosition(path, matchSec), r: 12});
+      for (const [start, x, y, end] of player.wards ?? []) {
+        if (start <= matchSec && matchSec < end) {
+          wards.push({team, x, y});
+          sight.push({x, y, r: 14});
+        }
+      }
+    });
+  }
+  const maskId = React.useId().replace(/:/g, "");
 
   // Icônes d'événements récents (fenêtre 8s)
   const mapIcons = useMemo(() =>
@@ -938,6 +956,14 @@ export default function MiniMap({
     });
   }, [enrichedEvents, matchSec]);
 
+  if (vision) standingStructures.forEach(s => {
+    if (s.side === (vision === 1 ? "blue" : "red")) sight.push({...s, r: 10});
+  });
+  const seen = (team, i) => {
+    if (!vision || team === vision) return true;
+    const pos = movementPosition(movement[team + ":" + i], matchSec);
+    return sight.some(s => Math.hypot(s.x - pos.x, s.y - pos.y) <= s.r);
+  };
   return (
     <div style={{
       position: "relative",
@@ -1107,8 +1133,24 @@ export default function MiniMap({
         );
       })}
 
+      {waves?.length > 0 && <svg viewBox="0 0 100 100" aria-hidden="true"
+        style={{position:"absolute", inset:0, width:"100%", pointerEvents:"none", zIndex:9}}>
+        {vision !== 0 && <>
+          <defs><mask id={maskId}>
+            <rect width="100" height="100" fill="white" />
+            {sight.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r={s.r} fill="black" />)}
+          </mask></defs>
+          <rect width="100" height="100" fill="#030613" opacity=".66" mask={"url(#"+maskId+")"} />
+        </>}
+        {wards.map((w, i) => <circle key={i} cx={w.x} cy={w.y} r=".65" stroke="#090e18"
+          strokeWidth=".25" fill={w.team === 1 ? "#83e3ff" : "#ff9288"} />)}
+        {wave && matchSec >= 90 && [1,3,5].map(i => <g key={i} transform={"translate("+wave[i]+" "+wave[i+1]+")"}>
+          <path d="M-3 2 L-1 0 L-1 2 Z" fill="#70caff" stroke="#001329" strokeWidth=".25" />
+          <path d="M3 -2 L1 0 L1 -2 Z" fill="#ff7282" stroke="#35000d" strokeWidth=".25" />
+        </g>)}
+      </svg>}
       {/* Équipe gauche */}
-      {leftStats.map((p, i) => (
+      {leftStats.map((p, i) => seen(leftNum, i) && (
         <ChampionAvatar
           key={`L-${i}`}
           player={p} roleIndex={i}
@@ -1120,7 +1162,7 @@ export default function MiniMap({
       ))}
 
       {/* Équipe droite */}
-      {rightStats.map((p, i) => (
+      {rightStats.map((p, i) => seen(rightNum, i) && (
         <ChampionAvatar
           key={`R-${i}`}
           player={p} roleIndex={i}

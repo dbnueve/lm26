@@ -96,7 +96,7 @@ function farmAt(total, matchSec, endSec, deaths, position) {
   return Math.floor(total * Math.max(0, timeFarming(matchSec)) / Math.max(1, timeFarming(endSec)));
 }
 
-function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assistsAvailable, deaths, done, matchSec, endSec }) {
+function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assistsAvailable, deaths, done, matchSec, endSec, frame }) {
   return (
     <section className={`broadcast-roster broadcast-roster-${side}`} aria-label={`Tableau des joueurs ${abbr || side}`}>
       <div className="broadcast-player-grid broadcast-roster-heading">
@@ -111,12 +111,15 @@ function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assi
           const opponent = p.position ? opponents.find(player => player.position === p.position) : null;
           const ownEconomy = done ? p.gold_timeline?.at(-1) : economyAt(p, matchSec);
           const opposingEconomy = done ? opponent?.gold_timeline?.at(-1) : economyAt(opponent, matchSec);
-          const ownGold = ownEconomy?.gold_earned ?? ownEconomy?.gold;
-          const opponentGold = opposingEconomy?.gold_earned ?? opposingEconomy?.gold;
+          const slot = 1 + (teamNum - 1) * 5 + i;
+          const ownGold = frame?.[slot] ?? ownEconomy?.gold_earned ?? ownEconomy?.gold;
+          const opponentGold = frame && opponent ? frame[1 + (2 - teamNum) * 5 + opponents.indexOf(opponent)]
+            : opposingEconomy?.gold_earned ?? opposingEconomy?.gold;
           const delta = Number.isFinite(ownGold) && Number.isFinite(opponentGold) ? ownGold - opponentGold : null;
           const difference = delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta}`;
           const purchase = p.item_timeline?.findLast(entry => purchaseSecond(entry) <= matchSec);
-          const wallet = Number.isFinite(purchase?.gold_available) && purchaseSecond(purchase) > ownEconomy?.minute * 60
+          const wallet = frame ? ownGold - (purchase?.spent ?? 0)
+            : Number.isFinite(purchase?.gold_available) && purchaseSecond(purchase) > ownEconomy?.minute * 60
             ? purchase.gold_available : ownEconomy?.gold_available;
           let goldTooltip = delta === null ? "Écart d’or individuel indisponible" :
             `Écart d’or gagné face à ${opponent.player_name || opponent.position}${p.gold_reconstructed || opponent.gold_reconstructed ? " (reconstitué)" : ""}`;
@@ -144,7 +147,7 @@ function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assi
                 <span style={{ color: "var(--text-2)" }}>/</span>
                 <span style={{ color: "var(--accent)" }}>{done ? p.assists : assistsAvailable ? live.a : "—"}</span>
               </span>
-              <span className="broadcast-player-cs">{farmAt(p.cs, matchSec, endSec, deaths[i], p.position)}</span>
+              <span className="broadcast-player-cs">{frame?.[slot + 10] ?? ownEconomy?.cs ?? farmAt(p.cs, matchSec, endSec, deaths[i], p.position)}</span>
               <span className="broadcast-player-gold" title={goldTooltip}
                 data-lead={delta > 0 ? "ahead" : delta < 0 ? "behind" : undefined}>
                 {difference}
@@ -169,7 +172,7 @@ function TeamScoreboard({ stats, opponents, abbr, teamNum, side, liveScore, assi
  *   onContinue                       : callback fin de timeline
  */
 const MatchTimeline = ({
-  phases = [], events = [], goldTimeline = [],
+  phases = [], events = [], goldTimeline = [], economyFrames, waves,
   team1Abbr, team2Abbr,
   team1Id, team2Id,
   team1Stats = [], team2Stats = [],
@@ -194,6 +197,8 @@ const MatchTimeline = ({
   }, [events, duration]);
 
   const [matchSec, setMatchSec] = useState(0);
+  const [vision, setVision] = useState(0);
+  const frame = economyFrames?.findLast(row => row[0] <= matchSec);
   const [playing, setPlaying]   = useState(true);
   const [done, setDone]         = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
@@ -270,7 +275,9 @@ const MatchTimeline = ({
     if (!goldTimeline || goldTimeline.length === 0) return { leftG: 0, rightG: 0, goldDiff: 0, goldLeader: null };
     const curMin = done ? goldTimeline.length - 1 : Math.min(Math.floor(matchSec / 60), goldTimeline.length - 1);
     const entry  = goldTimeline[curMin] || goldTimeline[goldTimeline.length - 1];
-    const g1 = entry.g1 || 0, g2 = entry.g2 || 0;
+    const sum = (a, b) => a + b;
+    const g1 = frame ? frame.slice(1, 6).reduce(sum, 0) : entry.g1 || 0;
+    const g2 = frame ? frame.slice(6, 11).reduce(sum, 0) : entry.g2 || 0;
     const lG = leftNum === 1 ? g1 : g2;
     const rG = leftNum === 1 ? g2 : g1;
     return {
@@ -279,7 +286,7 @@ const MatchTimeline = ({
       goldDiff:   Math.abs(lG - rG),
       goldLeader: lG >= rG ? "left" : "right",
     };
-  }, [goldTimeline, matchSec, leftNum, done]);
+  }, [goldTimeline, matchSec, leftNum, done, frame]);
 
   const fmtGold = (g) => g >= 1000 ? `${(g / 1000).toFixed(1)}k` : `${g}`;
 
@@ -367,12 +374,13 @@ const MatchTimeline = ({
         <TeamScoreboard
           stats={leftStats} opponents={rightStats} abbr={leftAbbr} side="blue" teamNum={leftNum}
           liveScore={liveScore} assistsAvailable={assistsAvailable}
-          deaths={leftDeaths}
+          deaths={leftDeaths} frame={frame}
           done={done} matchSec={matchSec} endSec={endSec}
         />
         <div className="broadcast-map-cell">
           <div className="broadcast-map" ref={mapRef}>
             <MiniMap
+              waves={waves} vision={vision}
               leftStats={leftStats}
               rightStats={rightStats}
               leftNum={leftNum}
@@ -389,7 +397,7 @@ const MatchTimeline = ({
         <TeamScoreboard
           stats={rightStats} opponents={leftStats} abbr={rightAbbr} side="red" teamNum={rightNum}
           liveScore={liveScore} assistsAvailable={assistsAvailable}
-          deaths={rightDeaths}
+          deaths={rightDeaths} frame={frame}
           done={done} matchSec={matchSec} endSec={endSec}
         />
         {goldTimeline.length > 0 && <section className="broadcast-panel broadcast-economy" aria-label="Écart d’or">
@@ -442,6 +450,8 @@ const MatchTimeline = ({
           <input type="range" min={0} max={endSec} value={matchSec} aria-label="Position dans le replay"
             onChange={event => seek(Number(event.target.value))} />
           <div className="broadcast-controls" role="group" aria-label="Lecture de la simulation">
+            {waves?.length > 0 && <button type="button" onClick={() => setVision(v => (v + 1) % 3)}
+              title="Changer le point de vue de la carte">Vision · {[ "Tous", leftAbbr, rightAbbr ][vision]}</button>}
             {revealedEnd && endSec > 900 && <button type="button" onClick={() => seek(900)}>Revoir à 15 min</button>}
             {!done && <button type="button" onClick={() => setPlaying(prev => !prev)}>{playing ? "Pause" : "Reprendre"}</button>}
             {SPEEDS.map((speed, index) => (

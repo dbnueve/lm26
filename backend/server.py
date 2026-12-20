@@ -32,10 +32,9 @@ from models import (
     IntlSimRequest, _Mp2CreateBody, _Mp2JoinBody, _Mp2TeamBody, _Mp2ReadyBody,
     _Mp2DraftStartBody, _Mp2DraftActionBody,
 )
-from simulation import (
-    simulate_match_phases, generate_kill_totals, generate_detailed_events,
-    _player_performance_score, apply_final_economy, preferred_lineup,
-)
+from simulation import _player_performance_score, preferred_lineup
+from live_match import play_match
+from rift import ROLES
 from match_items import with_player_gold
 from grid_draft_history import history as grid_draft_history, profile_for as grid_draft_profile, pick_order
 from draft_ai import (
@@ -49,7 +48,7 @@ from draft_ai import (
 import draft_ai as _draft_ai_module
 from tactics import (
     DEFAULT_TACTICS, COHERENCE_RULES,
-    get_user_tactics, evaluate_coherence, calculate_tactics_modifier, match_plans, draft_plans,
+    get_user_tactics, evaluate_coherence, calculate_tactics_modifier, match_plans,
 )
 from training import (
     apply_training_rating, TRAINING_CONFIG, execute_training_apply, execute_training_plan as _execute_training_plan,
@@ -76,8 +75,6 @@ from finances import (
 from international import (
     intl_make_match as _intl_make_match,
     intl_set_slot as _intl_set_slot,
-    intl_sim as _intl_sim,
-    intl_sim_one_game as _intl_sim_one_game,
     intl_apply_one_game as _intl_apply_one_game,
     create_msi as _create_msi_impl,
     MSI_BRACKET_FLOW, _MSI_ROUND_LABELS,
@@ -1966,39 +1963,53 @@ def apply_match_result_updates(
     return elo_summary
 
 
-def generate_player_stats(
-    team_id: str,
-    won: bool,
-    game_duration: int,
-    team_kills: int,
-    opp_kills: int,
-    draft_picks: list = None,
-    excluded: set = None,
-    context=None,
-    league=None,
-) -> list:
-    """Wrapper: delegates to simulation.generate_player_stats with GAME_STATE data."""
-    from simulation import generate_player_stats as _gen_player_stats
-    context = context or patch_context(GAME_STATE)
+def _play_fixture(sides, powers, context, *, picks=((), ()), excluded=(), replay=False,
+                  plans=None, overrides=None, external=None):
+    """Resolve both legal lineups before the first tick, including non-league opponents."""
     refresh_champion_pools(context)
     available = riot_catalogues()[context["dd_version"]]
-    if draft_picks:
-        draft_picks = [pick for pick in draft_picks if isinstance(pick, dict) and pick.get("champion") in available]
-    stats = _gen_player_stats(
-        GAME_STATE["teams"],
-        GAME_STATE["players"],
-        team_id, won, game_duration, team_kills, opp_kills,
-        lambda: get_meta_champions(context, league),
-        draft_picks=draft_picks,
-        excluded=excluded,
-    )
-    roster = GAME_STATE["teams"].get(team_id, {}).get("roster", ())
     players = GAME_STATE["players"]
-    player_ids = preferred_lineup(roster, players)
-    for row in stats:
-        row["player_id"] = player_ids.get(row["position"])
-        row["shop_version"] = context["dd_version"]
-    return stats
+    squads, skills = [], {}
+    blocked = set(excluded)
+    chosen = [{p["position"]: p["champion"] for p in side or ()
+               if p.get("position") in ROLES and p.get("champion") in available} for side in picks]
+    for index, team_id in enumerate(sides):
+        club = GAME_STATE["teams"].get(team_id, {})
+        guest = (external or {}).get(team_id, {})
+        lineup = preferred_lineup(club.get("roster", ()), players)
+        roster = {r: players[pid] for r, pid in lineup.items()}
+        if not club and guest:
+            signed = {(p["name"], p["position"]) for p in players.values() if p.get("team_id")}
+            roster = {role: {"name": p["name"], "champion_pool": [name for name, _ in observed_pool(
+                p["name"], guest.get("name"), role, context["patch"], context["patch_date"])]}
+                for role, p in REAL_ROSTERS.get(team_id, {}).items() if (p["name"], role) not in signed}
+        for role, (pid, player) in (overrides or {}).get(team_id, {}).items():
+            roster[role], lineup[role] = player, pid
+        meta = get_meta_champions(context, guest.get("league"))
+        reserved = set(chosen[0].values()) | set(chosen[1].values())
+        rows = []
+        for role in ROLES:
+            pid = lineup.get(role)
+            player = roster.get(role, {})
+            if pid:
+                skills[pid] = (player.get("attribute_profile") or {}).get("attributes", {})
+            champion = chosen[index].get(role)
+            if not champion or champion in blocked:
+                eligible = available.keys() - blocked - reserved
+                pool = [c for c in player.get("champion_pool", ()) if c in eligible]
+                if not pool:
+                    pool = [c["name"] for c in meta.get(role, ()) if c["name"] in eligible][:10]
+                if not pool:
+                    pool = sorted(eligible)
+                if not pool:
+                    raise HTTPException(409, f"Aucun champion éligible au poste {role}.")
+                champion = random.choice(pool)
+            blocked.add(champion)
+            rows.append({"position": role, "player_id": pid, "player_name": player.get("name") or f"Remplaçant {role}",
+                         "champion": champion, "shop_version": context["dd_version"]})
+        squads.append(rows)
+    game = play_match(powers, *squads, plans=plans or match_plans(sides), skills=skills, replay=replay)
+    return game, *squads
 
 
 # API Endpoints
@@ -2421,7 +2432,7 @@ async def update_scouting_watchlist(player_id: str, followed: bool):
 @api_router.post("/scouting/trials/{player_id}")
 def scouting_trial(player_id: str):
     """Run a single friendly with a temporary lineup, independent of official results."""
-    from simulation import generate_player_stats as build_stats
+
 
     club = _weekly_training_team()
     prospect = GAME_STATE["erl_players"].get(player_id)
@@ -2443,18 +2454,13 @@ def scouting_trial(player_id: str):
     rival = min((team for team in teams.values() if team["id"] != club["id"]),
                 key=lambda team: (abs(team.get("elo", 1500) - club.get("elo", 1500)), team["id"]))
     trial_power = sum(trial_players[pid]["rating"] for pid in lineup.values()) / len(lineup)
-    game = simulate_match_phases(trial_power, calculate_team_power(rival["id"]))
-    won, duration = game["winner"] == 1, game["duration"]
-    kills, deaths = generate_kill_totals(duration, won)
-    context = patch_context(GAME_STATE)
-    home = build_stats({club["id"]: {"roster": list(lineup.values())}}, trial_players,
-                       club["id"], won, duration, kills, deaths, lambda: get_meta_champions(context))
-    away = generate_player_stats(rival["id"], not won, duration, deaths, kills, context=context,
-                                 excluded={p["champion"] for p in home})
-    _, gold = generate_detailed_events(game["phases"], home, away, duration, game["winner"], game["events"])
+    game, home, _ = _play_fixture(
+        (club["id"], rival["id"]), (trial_power, calculate_team_power(rival["id"])), patch_context(GAME_STATE),
+        overrides={club["id"]: {role: (player_id, prospect)}})
+    won = game["winner"] == 1
     row = next(p for p in home if p["position"] == role)
     report = {"week": key, "player_id": player_id, "opponent": rival["name"], "won": won,
-              "duration": gold[-1]["minute"], "champion": row["champion"],
+              "duration": game["duration"], "champion": row["champion"],
               "kda": [row["kills"], row["deaths"], row["assists"]]}
     club["trial"] = report
     _add_inbox_message("scouting_report", "Recrutement", f"Essai · {prospect['name']}",
@@ -3192,11 +3198,7 @@ async def play_playoffs_game(request: PlayoffsGameRequest):
                                       "enemy_picks": draft["picks"], "enemy_bans": draft.get("bans", [])}
             advantage = calculate_draft_advantage(view, team, sides[1-i])
         powers.append(calculate_team_power(team, advantage, apply_tactics=own or versus))
-    t1p, t2p = powers
-    result = simulate_match_phases(t1p, t2p, plans=draft_plans(sides, draft, patch_context(GAME_STATE)["dd_version"]))
-    k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
-
-    # Extract user draft picks for their side; AI side excludes fearless champs
+    # Resolve the assignment before simulating the series game.
     user_team = GAME_STATE["user_team"]
     is_t1_user = match["team1"] == user_team
     user_draft_picks  = (request.user_draft or {}).get("picks", [])       if request.user_draft else []
@@ -3206,39 +3208,12 @@ async def play_playoffs_game(request: PlayoffsGameRequest):
         auto_bans = generate_auto_bans()
         draft = {"bans": auto_bans[:5], "enemy_bans": auto_bans[5:]}
     fearless_used = fearless_used | set(draft.get("bans") or []) | set(draft.get("enemy_bans") or [])
-    pg_t1 = generate_player_stats(
-        match["team1"], result["winner"] == 1, result["duration"], k1, k2,
-        draft_picks=user_draft_picks if is_t1_user else enemy_draft_picks,
-        excluded=fearless_used,
-    )
-    t1_champs = {s["champion"] for s in pg_t1 if s.get("champion")}
-    pg_t2 = generate_player_stats(
-        match["team2"], result["winner"] == 2, result["duration"], k2, k1,
-        draft_picks=user_draft_picks if not is_t1_user else enemy_draft_picks,
-        excluded=fearless_used | t1_champs,
-    )
-    game_winner = match["team1"] if result["winner"] == 1 else match["team2"]
-    detailed_events, gold_timeline = generate_detailed_events(
-        phases=result["phases"],
-        team1_stats=pg_t1,
-        team2_stats=pg_t2,
-        duration=result["duration"],
-        winner=result["winner"],
-        base_events=result["events"],
-        strong_sides={i: plan.get("strong_side") for i, plan in enumerate(match_plans(sides), 1)},
-    )
-    result["duration"] = gold_timeline[-1]["minute"]
-    game_result = {
-        "game_number": len(match["games"]) + 1,
-        "winner":      game_winner,
-        "duration":    result["duration"],
-        **patch_context(GAME_STATE),
-        "team1_stats": pg_t1,
-        "team2_stats": pg_t2,
-        "phases": result["phases"],
-        "events": detailed_events,
-        "gold_timeline": gold_timeline,
-    }
+    ordered = (user_draft_picks, enemy_draft_picks) if is_t1_user else (enemy_draft_picks, user_draft_picks)
+    context = patch_context(GAME_STATE)
+    result, pg_t1, pg_t2 = _play_fixture(sides, powers, context, picks=ordered, excluded=fearless_used, replay=True)
+    game_winner = sides[result["winner"] - 1]
+    game_result = {**result, **context, "game_number": len(match["games"]) + 1,
+                   "winner": game_winner, "team1_stats": pg_t1, "team2_stats": pg_t2}
     game_result.update(_draft_bans(draft, is_t1_user))
     picks = (user_draft_picks, enemy_draft_picks)
     _record_draft(game_result, match, picks if is_t1_user else picks[::-1])
@@ -3304,26 +3279,13 @@ async def simulate_playoffs_match(request: PlayoffsGameRequest):
 
         t1p = calculate_team_power(match["team1"])
         t2p = calculate_team_power(match["team2"])
-        result = simulate_match_phases(t1p, t2p, plans=match_plans((match["team1"], match["team2"])))
-        k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
-        # Generate bans first so picked champions never overlap with banned ones
-        game_bans = generate_auto_bans()
-        excluded_set = fearless_used | set(game_bans)
-        t1_stats = generate_player_stats(match["team1"], result["winner"] == 1, result["duration"], k1, k2, excluded=excluded_set)
-        t1_champs_fs = {s["champion"] for s in t1_stats if s.get("champion")}
-        game_result = {
-            "game_number": len(match["games"]) + 1,
-            "winner":      match["team1"] if result["winner"] == 1 else match["team2"],
-            "duration":    result["duration"],
-            **patch_context(GAME_STATE),
-            "team1_stats": t1_stats,
-            "team2_stats": generate_player_stats(match["team2"], result["winner"] == 2, result["duration"], k2, k1, excluded=excluded_set | t1_champs_fs),
-            "phases": result["phases"],
-            "events": result["events"],
-        }
-        apply_final_economy(result, game_result["team1_stats"], game_result["team2_stats"])
-        game_result["duration"] = result["duration"]
-        game_result["bans"] = game_bans
+        context = patch_context(GAME_STATE)
+        game_bans = generate_auto_bans(context=context)
+        result, t1_stats, t2_stats = _play_fixture(
+            (match["team1"], match["team2"]), (t1p, t2p), context, excluded=fearless_used | set(game_bans))
+        game_result = {**result, **context, "game_number": len(match["games"]) + 1,
+                       "winner": match[f"team{result['winner']}"], "bans": game_bans,
+                       "team1_stats": t1_stats, "team2_stats": t2_stats}
         _record_draft(game_result, match)
         update_champ_stats(game_result["team1_stats"], game_result["team2_stats"], game_result["winner"], match["team1"], game_bans)
         match["games"].append(game_result)
@@ -3429,8 +3391,8 @@ async def simulate_full_season():
         _prepare_match_training(match, context)
         t1p = calculate_team_power(match["team1"])
         t2p = calculate_team_power(match["team2"])
-        result = simulate_match_phases(t1p, t2p, plans=match_plans((match["team1"], match["team2"])))
-        k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
+        auto_bans = generate_auto_bans(context=context)
+        result, st1, st2 = _play_fixture((match["team1"], match["team2"]), (t1p, t2p), context, excluded=auto_bans)
         match["played"] = True
         match["score1"] = 1 if result["winner"] == 1 else 0
         match["score2"] = 1 if result["winner"] == 2 else 0
@@ -3439,11 +3401,6 @@ async def simulate_full_season():
         loser_id  = match["team2"] if winner_id == match["team1"] else match["team1"]
         GAME_STATE["teams"][winner_id]["wins"]   += 1
         GAME_STATE["teams"][loser_id]["losses"]  += 1
-        auto_bans = generate_auto_bans(context=context)
-        bans_set = set(auto_bans)
-        st1 = generate_player_stats(match["team1"], result["winner"] == 1, result["duration"], k1, k2, excluded=bans_set, context=context)
-        st2 = generate_player_stats(match["team2"], result["winner"] == 2, result["duration"], k2, k1, excluded=bans_set | {s["champion"] for s in st1 if s.get("champion")}, context=context)
-        apply_final_economy(result, st1, st2)
         match["match_details"] = {**result, **context, "team1_stats": st1, "team2_stats": st2, "bans": auto_bans}
         _record_draft(match["match_details"], match)
         update_champ_stats(st1, st2, match["winner"], match["team1"], auto_bans)
@@ -3531,21 +3488,6 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
                                        team2_adv,
                                        apply_tactics=match["team2"] == user_team or match["team2"] in mp_humans)
 
-    plans = draft_plans((match["team1"], match["team2"]), body_draft, context["dd_version"])
-    result = simulate_match_phases(team1_power, team2_power, plans=plans)
-
-    match["played"] = True
-    match["score1"] = 1 if result["winner"] == 1 else 0
-    match["score2"] = 1 if result["winner"] == 2 else 0
-    match["winner"] = match["team1"] if result["winner"] == 1 else match["team2"]
-
-    # Update team records
-    winner_id = match["winner"]
-    loser_id = match["team2"] if winner_id == match["team1"] else match["team1"]
-    GAME_STATE["teams"][winner_id]["wins"] += 1
-    GAME_STATE["teams"][loser_id]["losses"] += 1
-
-    # Resolve draft picks for champion assignments (needed before ELO update call below)
     user_team = GAME_STATE["user_team"]
     # A cancelled draft is not a commitment. Only submitted choices count.
     draft = dict(body_draft or {})
@@ -3568,26 +3510,20 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
             return enemy_picks
         return []
 
-    # Generate detailed match info — generate team1 first, then exclude its champions from team2
-    k1, k2 = generate_kill_totals(result["duration"], result["winner"] == 1)
-    team1_stats = generate_player_stats(match["team1"], result["winner"] == 1, result["duration"], k1, k2, picks_for(match["team1"]),
-                                        excluded=set(all_bans) | {p["champion"] for p in picks_for(match["team2"])}, context=context)
-    team1_champs = {p["champion"] for p in team1_stats if p.get("champion")}
-    team2_picks = picks_for(match["team2"])
-    # Inject team1 champs as already-used so team2 doesn't duplicate them
-    team2_stats = generate_player_stats(match["team2"], result["winner"] == 2, result["duration"], k2, k1, team2_picks, excluded=team1_champs | set(all_bans), context=context)
+    sides = match["team1"], match["team2"]
+    result, team1_stats, team2_stats = _play_fixture(
+        sides, (team1_power, team2_power), context, picks=tuple(map(picks_for, sides)),
+        excluded=all_bans, replay=True)
+    match["played"] = True
+    match["score1"] = 1 if result["winner"] == 1 else 0
+    match["score2"] = 1 if result["winner"] == 2 else 0
+    match["winner"] = match["team1"] if result["winner"] == 1 else match["team2"]
 
-    # Dense event feed + per-minute gold snapshots for the animated timeline
-    detailed_events, gold_timeline = generate_detailed_events(
-        phases=result.get("phases", []),
-        team1_stats=team1_stats,
-        team2_stats=team2_stats,
-        duration=result.get("duration", 30),
-        winner=result.get("winner", 1),
-        base_events=result.get("events", []),
-        strong_sides={i: plan.get("strong_side") for i, plan in enumerate(plans, 1)},
-    )
-    result = {**result, "duration": gold_timeline[-1]["minute"], "events": detailed_events, "gold_timeline": gold_timeline}
+    # Update team records
+    winner_id = match["winner"]
+    loser_id = match["team2"] if winner_id == match["team1"] else match["team1"]
+    GAME_STATE["teams"][winner_id]["wins"] += 1
+    GAME_STATE["teams"][loser_id]["losses"] += 1
 
     match["match_details"] = {**result, **context, "team1_stats": team1_stats, "team2_stats": team2_stats, **ban_data}
     _record_draft(match["match_details"], match, (picks_for(match["team1"]), picks_for(match["team2"])))
@@ -3635,7 +3571,9 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
         _prepare_match_training(other_match, context)
         t1_power = calculate_team_power(other_match["team1"])
         t2_power = calculate_team_power(other_match["team2"])
-        other_result = simulate_match_phases(t1_power, t2_power, plans=match_plans((other_match["team1"], other_match["team2"])))
+        other_bans = generate_auto_bans(context=context)
+        other_result, ot1_stats, ot2_stats = _play_fixture(
+            (other_match["team1"], other_match["team2"]), (t1_power, t2_power), context, excluded=other_bans)
         other_match["played"] = True
         other_match["score1"] = 1 if other_result["winner"] == 1 else 0
         other_match["score2"] = 1 if other_result["winner"] == 2 else 0
@@ -3644,12 +3582,6 @@ async def simulate_match(request: SimulateMatchRequest, http_request: Request):
         l_id = other_match["team2"] if w_id == other_match["team1"] else other_match["team1"]
         GAME_STATE["teams"][w_id]["wins"] += 1
         GAME_STATE["teams"][l_id]["losses"] += 1
-        ok1, ok2 = generate_kill_totals(other_result["duration"], other_result["winner"] == 1)
-        other_bans = generate_auto_bans()
-        other_bans_set = set(other_bans)
-        ot1_stats = generate_player_stats(other_match["team1"], other_result["winner"] == 1, other_result["duration"], ok1, ok2, excluded=other_bans_set)
-        ot2_stats = generate_player_stats(other_match["team2"], other_result["winner"] == 2, other_result["duration"], ok2, ok1, excluded=other_bans_set | {s["champion"] for s in ot1_stats if s.get("champion")})
-        apply_final_economy(other_result, ot1_stats, ot2_stats)
         other_match["match_details"] = {**other_result, **context, "team1_stats": ot1_stats, "team2_stats": ot2_stats, "bans": other_bans}
         _record_draft(other_match["match_details"], other_match)
         update_champ_stats(ot1_stats, ot2_stats, other_match["winner"], other_match["team1"], other_bans)
@@ -3693,10 +3625,12 @@ async def simulate_week():
         humans = set(GAME_STATE.get("_mp_user_team_ids") or ()) | {GAME_STATE["user_team"]}
         if humans.intersection((match["team1"], match["team2"])):
             continue
-        _prepare_match_training(match, patch_context(GAME_STATE, week=match["week"]))
-        team1_power = calculate_team_power(match["team1"])
-        team2_power = calculate_team_power(match["team2"])
-        result = simulate_match_phases(team1_power, team2_power, plans=match_plans((match["team1"], match["team2"])))
+        context = patch_context(GAME_STATE, week=match["week"])
+        _prepare_match_training(match, context)
+        week_bans = generate_auto_bans(context=context)
+        sides = match["team1"], match["team2"]
+        result, wt1_stats, wt2_stats = _play_fixture(
+            sides, tuple(map(calculate_team_power, sides)), context, excluded=week_bans)
         
         match["played"] = True
         match["score1"] = 1 if result["winner"] == 1 else 0
@@ -3708,13 +3642,7 @@ async def simulate_week():
         GAME_STATE["teams"][winner_id]["wins"] += 1
         GAME_STATE["teams"][loser_id]["losses"] += 1
 
-        wk1, wk2 = generate_kill_totals(result["duration"], result["winner"] == 1)
-        week_bans = generate_auto_bans()
-        week_bans_set = set(week_bans)
-        wt1_stats = generate_player_stats(match["team1"], result["winner"] == 1, result["duration"], wk1, wk2, excluded=week_bans_set)
-        wt2_stats = generate_player_stats(match["team2"], result["winner"] == 2, result["duration"], wk2, wk1, excluded=week_bans_set | {s["champion"] for s in wt1_stats if s.get("champion")})
-        apply_final_economy(result, wt1_stats, wt2_stats)
-        match["match_details"] = {**result, **patch_context(GAME_STATE), "team1_stats": wt1_stats, "team2_stats": wt2_stats, "bans": week_bans}
+        match["match_details"] = {**result, **context, "team1_stats": wt1_stats, "team2_stats": wt2_stats, "bans": week_bans}
         _record_draft(match["match_details"], match)
         update_champ_stats(wt1_stats, wt2_stats, match["winner"], match["team1"], week_bans)
         ww_stats = wt1_stats if winner_id == match["team1"] else wt2_stats
@@ -4916,18 +4844,14 @@ async def run_training_scrim(opponent_id: str, strong_side: str):
 
 
 def _simulate_training_scrim(team_id, opponent_id, strong_side, picks, context, excluded=None):
-    match = simulate_match_phases(calculate_team_power(team_id), calculate_team_power(opponent_id),
-                                  plans=match_plans((team_id, opponent_id)))
-
-    duration, winner = match["duration"], match["winner"]
-    home_kills, away_kills = generate_kill_totals(duration, winner == 1)
-    home = generate_player_stats(team_id, winner == 1, duration, home_kills, away_kills, context=context,
-                                 excluded=excluded,
-                                 draft_picks=[{"position": role, "champion": champion} for role, champion in picks.items()])
-    away = generate_player_stats(opponent_id, winner == 2, duration, away_kills, home_kills,
-                                 excluded={p["champion"] for p in home} | (excluded or set()), context=context)
-    events, gold = generate_detailed_events(match["phases"], home, away, duration, winner, match["events"],
-                                            strong_sides={1: strong_side})
+    sides = team_id, opponent_id
+    plans = match_plans(sides)
+    plans[0] = {**plans[0], "strong_side": strong_side}
+    draft = [{"position": role, "champion": champion} for role, champion in picks.items()]
+    match, home, away = _play_fixture(sides, tuple(map(calculate_team_power, sides)), context,
+                                       picks=(draft, ()), excluded=excluded or (), plans=plans, replay=True)
+    winner, events, gold = match["winner"], match["events"], match["gold_timeline"]
+    home_kills, away_kills = (sum(p["kills"] for p in team) for team in (home, away))
     at_fifteen = next((sample for sample in gold if sample["minute"] == 15), None)
     return {
         "won": winner == 1,
@@ -6286,8 +6210,7 @@ def _intl_pick_top_n(league: str, n: int, user_league: str, user_champ_id) -> li
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-def _international_game_stats(match, game, context, draft=None, user_team_id=None, excluded=()):
-    from simulation import generate_player_stats as simulate_player_stats
+def _international_game_stats(match, powers, context, draft=None, user_team_id=None, excluded=()):
 
     draft = draft or {}
     teams = [match["team1"], match["team2"]]
@@ -6295,35 +6218,12 @@ def _international_game_stats(match, game, context, draft=None, user_team_id=Non
     if teams[0]["id"] != user_team_id:
         drafts = drafts[::-1]
     blocked = set(excluded) | set(draft.get("bans") or []) | set(draft.get("enemy_bans") or [])
-    available = riot_catalogues()[context["dd_version"]]
-    kills = generate_kill_totals(game["duration"], game["winner"] == teams[0]["id"])
-    players = GAME_STATE.get("players", {})
-    result = {**game, **context, **_draft_bans(draft, teams[0]["id"] == user_team_id)}
-    for side, (team, picks) in enumerate(zip(teams, drafts), 1):
-        team_id = team["id"]
-        current_team = GAME_STATE.get("teams", {}).get(team_id, {})
-        roster = {pid: players[pid] for pid in current_team.get("roster", ()) if pid in players}
-        player_ids = preferred_lineup(roster, roster)
-        if not current_team:
-            signed = {(p["name"], p["position"]) for p in players.values() if p.get("team_id")}
-            roster = {role: {"name": player["name"], "position": role,
-                             "champion_pool": [champion for champion, _ in observed_pool(
-                                 player["name"], team.get("name"), role, context["patch"], context["patch_date"])]}
-                      for role, player in REAL_ROSTERS.get(team_id, {}).items()
-                      if (player["name"], role) not in signed}
-        meta = get_meta_champions(context, team.get("league"))
-        # Keep all five picks legal even when Fearless exhausts a role's usual picks.
-        fallback = {role: choices + [{"name": name} for name in sorted(available.keys() - {p["name"] for p in choices})]
-                    for role, choices in meta.items()}
-        reserved = {pick["champion"] for pick in drafts[1]} if side == 1 else set()
-        stats = simulate_player_stats(
-            {team_id: {"roster": roster}}, roster, team_id, game["winner"] == team_id,
-            game["duration"], kills[side - 1], kills[2 - side], lambda: fallback,
-            draft_picks=picks, excluded=blocked | reserved,
-        )
-        for stat in stats:
-            stat["player_id"] = player_ids.get(stat["position"])
-        blocked.update(stat["champion"] for stat in stats)
+    game, blue, red = _play_fixture(tuple(team["id"] for team in teams), powers, context, picks=drafts,
+                                    excluded=blocked, external={team["id"]: team for team in teams},
+                                    replay=bool(user_team_id))
+    result = {**game, **context, **_draft_bans(draft, teams[0]["id"] == user_team_id),
+              "winner": teams[game["winner"] - 1]["id"]}
+    for side, stats in enumerate((blue, red), 1):
         result[f"team{side}_stats"] = stats
         result[f"team{side}_picks"] = [{"position": stat["position"], "champion": stat["champion"]} for stat in stats]
     _record_draft(result, match, drafts)
@@ -6404,19 +6304,23 @@ async def simulate_international(req: IntlSimRequest):
             return {**team, "rating": calculate_team_power(team["id"])}
         return team
 
+    def _international_powers(match, b1, b2):
+        return [max(30, min(100, _tournament_team(match[f"team{i}"])["rating"] + boost + random.gauss(0, 3)))
+                for i, boost in enumerate((b1, b2), 1)]
+
     def _resolve_ai_bo(match, b1, b2):
-        played = match.get("games", [])
-        result = _intl_sim(_tournament_team(match["team1"]), _tournament_team(match["team2"]), match["best_of"], b1, b2,
-                           (match.get("score1", 0), match.get("score2", 0)), played)
+        series = {**match, "games": list(match.get("games", []))}
         new_games = []
-        used = _get_fearless_used(match)
-        for raw_game in result["games"][len(played):]:
-            game = _international_game_stats(match, raw_game, context, excluded=used)
+        used = _get_fearless_used(series)
+        powers = _international_powers(series, b1, b2)
+        while True:
+            game = _international_game_stats(series, powers, context, excluded=used)
             new_games.append(game)
             used.update(stat["champion"] for side in (1, 2) for stat in game[f"team{side}_stats"])
-        result["games"] = [*played, *new_games]
-        _record_games(match, new_games)
-        return result
+            result = _intl_apply_one_game(series, game)
+            if result["completed"]:
+                _record_games(match, new_games)
+                return result
 
     def _boost(m, t1, t2):
         """Return (t1_boost, t2_boost) from user draft when applicable."""
@@ -6441,8 +6345,7 @@ async def simulate_international(req: IntlSimRequest):
         draft = req.user_draft or {}
         _validate_series_draft(m, draft, context)
         _send_match_preview(m, mid, intl["type"], uc)
-        raw_game = _intl_sim_one_game(_tournament_team(m["team1"]), _tournament_team(m["team2"]), b1, b2)
-        game = _international_game_stats(m, raw_game, context, draft, uc, _get_fearless_used(m))
+        game = _international_game_stats(m, _international_powers(m, b1, b2), context, draft, uc, _get_fearless_used(m))
         status = _intl_apply_one_game(m, game)
         _record_games(m, (game,))
         if status["completed"]:

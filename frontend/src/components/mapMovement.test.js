@@ -4,6 +4,17 @@ import MiniMap, { MAP_POINTS } from "./MiniMap";
 import { movementPosition, simulateMapMovement } from "./mapMovement";
 
 const roster = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(position => ({ position }));
+
+test("les trajets moteur figent la mort et téléportent au retour à la base", () => {
+  const route = [[0, 8, 87, "base"], [30, 30, 30, "dead"], [40, 8, 87, "respawn"],
+    [80, 60, 60, "recall"], [88, 8, 87, "base"]];
+  const trace = run([{ time: "0:30", team: 2, type: "kill", victim_position: "TOP" }],
+    [{ ...roster[0], route }, ...roster.slice(1)])["1:0"];
+  expect(movementPosition(trace, 39.9)).toEqual({ x: 30, y: 30 });
+  expect(movementPosition(trace, 40)).toEqual({ x: 8, y: 87 });
+  expect(movementPosition(trace, 87.9)).toEqual({ x: 60, y: 60 });
+  expect(movementPosition(trace, 88)).toEqual({ x: 8, y: 87 });
+});
 const run = (events = [], blue = roster) => simulateMapMovement({
   points: MAP_POINTS, events, teams: [[1, blue], [2, roster]], endSec: 400, deathTimer: () => 10,
 });
