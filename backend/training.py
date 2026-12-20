@@ -48,7 +48,13 @@ def apply_training_rating(player, base):
     rating = min(cap, base + int(earned))
     player.update(rating=rating, training_bonus=rating - base)
     if player.get("attribute_profile"):
-        player["attribute_profile"] = {**player["attribute_profile"], "rating": rating,
+        profile = player["attribute_profile"]
+        attrs = {}
+        for key, entry in profile.get("attributes", {}).items():
+            initial = entry.get("base_value", entry["value"])
+            delta = round(player.get("skill_growth", {}).get(key, 0))
+            attrs[key] = {**entry, "base_value": initial, "value": min(100, max(1, initial + delta))}
+        player["attribute_profile"] = {**profile, "attributes": attrs, "rating": rating,
                                        "training_bonus": rating - base}
 
 
@@ -76,6 +82,11 @@ def _apply_training_effects(player: dict, cfg: dict) -> dict:
                     player["training_progress"] = round(earned + actual, 2)
                     player[gain_key] = round(total_gain + actual, 2)
                     stat_gains[stat] = actual
+                    traits = {"mechanics": ("farm", "combat"), "teamwork": ("vision", "survival"),
+                              "game_sense": ("lane", "vision"), "consistency": ("consistency",)}
+                    growth = player.setdefault("skill_growth", {})
+                    for skill in traits.get(stat, ()):
+                        growth[skill] = min(8, round(growth.get(skill, 0) + actual, 2))
                     apply_training_rating(player, base)
     return stat_gains
 

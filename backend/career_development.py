@@ -41,6 +41,15 @@ def develop(player):
     player["potential"] = min(100, max(player["rating"], (player.get("potential") or player["rating"]) + change))
     if age >= 30 and form < 6:
         player["rating_seed"] = max(1, player.get("rating_seed", player["rating"]) - 1)
+    growth = player.setdefault("skill_growth", {})
+    if age < 23 and form >= 6.5:
+        focus = {"SUPPORT": "vision", "JUNGLE": "aggression", "ADC": "farm",
+                 "TOP": "lane", "MID": "combat"}.get(player.get("position"), "consistency")
+        growth[focus] = min(8, growth.get(focus, 0) + 1)
+    elif age >= 30 and form < 6:
+        growth["combat"] = max(-8, growth.get("combat", 0) - 1)
+    elif age >= 25 and form >= 7:
+        growth["consistency"] = min(8, growth.get("consistency", 0) + 1)
 
 
 def split_objective(teams, team_id):

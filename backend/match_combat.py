@@ -49,7 +49,8 @@ class Combat:
     def kill(self, allies, victims, location):
         game = self.game
         rng = game.rng
-        killer = rng.choices(allies, [KILL_WEIGHT[p.role] * (1 + p.power / 50) for p in allies])[0]
+        killer = rng.choices(allies, [KILL_WEIGHT[p.role] * (1 + p.power / 50)
+                                      * (1 + (p.skill("aggression") - 75) / 160) for p in allies])[0]
         victim = rng.choices(victims, [TARGET_WEIGHT[p.role] * (1 + (75 - p.skill("survival")) / 110)
                                        for p in victims])[0]
         opp = game.teams[killer.side][victim.role]
@@ -105,7 +106,10 @@ class Combat:
         visibility = [self.visibility(side, point) for side in sides]
         strength = [self.strength(side, groups[side], visibility[side - 1]) for side in sides]
         delta = strength[0] - strength[1] + (3 if defender == 1 else -3 if defender else 0)
-        winner = 1 if rng.random() < 1 / (1 + exp(-max(-10, min(10, delta / (5.6 if g.t >= 1320 else 8.8))))) else 2
+        participants = groups[1] + groups[2]
+        consistency = sum(p.skill("consistency") for p in participants) / len(participants)
+        spread = (5.6 if g.t >= 1320 else 8.8) * (1 + (75 - consistency) / 150)
+        winner = 1 if rng.random() < 1 / (1 + exp(-max(-10, min(10, delta / spread)))) else 2
         loser = 3 - winner
         contest = {
             "minute": g.t // 60, "second": g.t, "team": winner, "location": location,
