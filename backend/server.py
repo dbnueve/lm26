@@ -3116,7 +3116,9 @@ async def get_playoffs():
     fmt = bracket.get("format", "standard")
     ub_count = 6 if fmt == "lpl" else 4
 
-    return {
+    # These are the JSON-safe snapshots already serialized by persistence.
+    # Skip a second recursive walk of every replay position in FastAPI.
+    return JSONResponse({
         "active": True,
         "phase": GAME_STATE["phase"],
         "format": fmt,
@@ -3130,7 +3132,7 @@ async def get_playoffs():
         ],
         "matches": enriched_matches,
         "champion": champion_data,
-    }
+    })
 
 def _check_advance_after_match(bracket, match):
     """Trigger advance_playoffs if all matches in active rounds are now complete."""
@@ -6315,7 +6317,7 @@ async def start_international():
 @api_router.get("/international")
 async def get_international():
     if not GAME_STATE.get("international"): raise HTTPException(404, "Not started")
-    return GAME_STATE["international"]
+    return JSONResponse(GAME_STATE["international"])
 
 
 @api_router.post("/international/simulate")
@@ -6473,7 +6475,7 @@ async def simulate_international(req: IntlSimRequest):
             else:
                 _worlds_update_knockout(intl, mid, _resolve_ai_bo(m, b1, b2))
     save_state()
-    return intl
+    return JSONResponse(intl)
 
 # ============ END INTERNATIONAL TOURNAMENT ============
 

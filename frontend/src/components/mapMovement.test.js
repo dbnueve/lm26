@@ -3,6 +3,30 @@ import { createRoot } from "react-dom/client";
 import MiniMap, { MAP_POINTS } from "./MiniMap";
 import { movementPosition, simulateMapMovement } from "./mapMovement";
 
+test("la carte masque les ennemis hors vision et respecte le début et la fin des balises", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const previous = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const blue = [{ champion: "Ahri", position: "MID", route: [[0, 8, 87, "base"]], wards: [[80, 68, 61, 170]] }];
+  const red = [{ champion: "Azir", position: "MID", route: [[0, 65, 60, "mid"]] }];
+  const draw = (second, vision) => {
+    act(() => root.render(<MiniMap leftStats={blue} rightStats={red} matchSec={second} vision={vision}
+      endSec={240} waves={[[100, 14, 14, 50, 50, 86, 86]]} />));
+    return !!container.querySelector("img[alt='Azir']");
+  };
+  try {
+    expect(draw(79, 1)).toBe(false);
+    expect(draw(80, 1)).toBe(true);
+    expect(draw(170, 1)).toBe(false);
+    expect(draw(170, 0)).toBe(true);
+    expect(draw(95, 1)).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    global.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
+});
+
 const roster = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(position => ({ position }));
 
 test("les trajets moteur figent la mort et téléportent au retour à la base", () => {

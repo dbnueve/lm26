@@ -110,11 +110,15 @@ def test_lec_career_reaches_next_year_and_preserves_history(fresh_game):
 
 
 def test_second_year_through_worlds_and_reload(fresh_game):
+    _career_through_worlds(fresh_game, 2)
+
+
+def _career_through_worlds(fresh_game, years):
     previous = random.getstate()
     random.seed(2602)
     try:
-        for index in range(4):
-            if index == 2:
+        for index in range(2 * years):
+            if index and index % 2 == 0:
                 # The human manager is responsible for replacing expired contracts.
                 for pid in starters:
                     if GAME_STATE["players"][pid]["team_id"] is None:
@@ -127,12 +131,12 @@ def test_second_year_through_worlds_and_reload(fresh_game):
             _call(fresh_game, "POST", "/season/simulate")
             _finish_playoffs(fresh_game, "g2")
             _finish_international(fresh_game, ("msi", "worlds")[index % 2],
-                                  ("16.13", "16.20", "16.24", "16.24")[index])
+                                  ("16.13", "16.20")[index] if index < 2 else "16.24")
             _call(fresh_game, "POST", "/split/next")
             _call(fresh_game, "POST", "/saves/1/load")
             assert len(_call(fresh_game, "GET", "/career/history")["history"]) == index + 1
         state = _call(fresh_game, "GET", "/game/state")
-        assert (state["season"], state["current_split"]) == (2028, 1)
+        assert (state["season"], state["current_split"]) == (2026 + years, 1)
     finally:
         random.setstate(previous)
 

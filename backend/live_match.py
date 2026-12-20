@@ -4,7 +4,7 @@ import math
 import random
 
 from match_combat import Combat
-from rift import BASE, CAMPS, LANES, PITS, ROLES, Lane, Participant, road_point, sign
+from rift import BASE, CAMPS, LANES, PITS, ROLES, Lane, Participant, sign
 from simulation import _player_performance_score
 
 OBJECTIVES = {"herald": "Héraut", "drake": "Dragon", "baron": "Baron Nashor", "elder": "Dragon ancestral"}

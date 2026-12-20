@@ -190,7 +190,15 @@ Dans **Entraînement**, une séance de scrim peut se jouer en BO5 Fearless. Les 
 
 Dans **Tactiques**, choisissez la priorité du premier dragon, le côté fort et les consignes avec ou sans le contrôle de la carte. La draft tient compte du poste, des champions travaillés et de la profondeur du pool en série. Face à un adversaire révélé, les recommandations utilisent les écarts d’or à 15 minutes des confrontations au même poste. Seuls les matchs antérieurs à la date virtuelle, sur un patch déjà disponible, entrent dans le calcul. Il faut au moins cinq mesures. Le poids augmente avec l’échantillon.
 
-Le rapport d’après-match estime les chances de victoire à 10, 15, 20 et 25 minutes quand les relevés existent. Le modèle utilise uniquement l’écart d’or et a été ajusté sur Oracle’s Elixir 2025. Les variations affichées en points concernent l’équipe. Le détail des revenus distingue les éliminations avec leurs assists, les tours, les objectifs neutres et la composante simulée de farm et de pression. Les anciennes parties sans ventilation restent lisibles. Pendant les combats de fin de partie, le moteur estime les objets accessibles selon la composition et les ressources. Le détail des achats est reconstruit ensuite.
+Le rapport d’après-match estime les chances de victoire à 10, 15, 20 et 25 minutes quand les relevés existent. Le modèle utilise uniquement l’écart d’or et a été ajusté sur Oracle’s Elixir 2025. Les variations affichées en points concernent l’équipe. Le détail des revenus distingue les éliminations avec leurs assists, les tours, les objectifs neutres et la composante simulée de farm et de pression. Les anciennes parties sans ventilation restent lisibles.
+
+Pour les nouvelles parties, `live_match.py` avance par pas de dix secondes. Les inventaires, les balises, les participants et les structures sont résolus pendant la simulation. Les achats ont lieu à la base. Le bouton **Vision** alterne entre la carte complète et chaque camp. Les balises et les fronts de vague sont des estimations du moteur. Les anciens replays conservent leurs trajectoires reconstruites.
+
+Les captures de structures nécessitent des attaquants sur place et la progression de la vague. Après les trois tours de la voie, l’inhibiteur doit être détruit pour atteindre les deux tours du Nexus. Il revient après cinq minutes. Une défense peut interrompre le siège.
+
+Le prêt de développement se propose dans **Effectif** en saison régulière pour un remplaçant de l’académie sans promesse de titularisation. Le salaire reste à la charge du club. Le joueur progresse dans la limite de son potentiel et revient aux playoffs. Le prêt reste abstrait, sans matchs attribués à une équipe réelle.
+
+Dans **Historique**, les distinctions nationales utilisent la moyenne des notes sur au moins cinq manches. Les records internationaux utilisent les rencontres sauvegardées avec leur compétition. Les anciens splits sans ces champs restent consultables.
 
 Dans **Scouting**, demander un rapport commence trois semaines d’observation. La fourchette de potentiel se resserre chaque semaine. La comparaison avec le titulaire utilise les caractéristiques mesurées chez les deux joueurs. Un essai par semaine permet de tester une recrue sans modifier l’effectif ni le classement. Les recrues du vivier de 22 ans ou moins rejoignent l’académie jusqu’à leur titularisation.
 
@@ -227,6 +235,8 @@ python backend/inspect_grid_capture.py chemin\vers\match.capture.json.gz
 # Depuis backend/
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
+# Contrôle long de cinq saisons LEC avec rechargement à chaque split
+python -m pytest -q tests/endurance_career.py
 
 # Depuis frontend/
 npm ci

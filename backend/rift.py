@@ -76,7 +76,7 @@ class Participant:
         self.shop.credit(500)
         self.shop.visit(0, "spawn")
         self.xy = BASE[side]
-        self.dead_until = self.recall = self.streak = 0
+        self.dead_until = self.streak = 0
         self.ward_ready = 60 + ROLES.index(self.role) * 10
         self.replay = replay
         self.job = "base"
@@ -96,7 +96,7 @@ class Participant:
                 (self.skill("combat") - 75) * .19 + (self.skill("survival") - 75) * .09)
 
     def close(self, point, radius=10):
-        return not self.dead_until and not self.recall and dist(self.xy, point) <= radius
+        return not self.dead_until and dist(self.xy, point) <= radius
 
     def record(self, t, label):
         self.job = label
@@ -110,7 +110,7 @@ class Participant:
     def die(self, t):
         self.row["deaths"] += 1
         self.dead_until = t + respawn_delay(t)
-        self.recall = self.streak = 0
+        self.streak = 0
         self.record(t, "dead")
 
     def move(self, t, goal, job, reset=False):

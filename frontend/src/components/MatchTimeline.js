@@ -236,7 +236,7 @@ const MatchTimeline = ({
 
   const seek = useCallback(second => {
     if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
-    setMatchSec(second); setDone(second >= endSec); setPlaying(false);
+    setMatchSec(Math.max(0, Math.min(second, endSec))); setDone(second >= endSec); setPlaying(false);
   }, [endSec]);
   const handleSkip = () => seek(endSec);
   useEffect(() => {
@@ -299,7 +299,7 @@ const MatchTimeline = ({
     prevVisibleLen.current = visibleEvents.length;
   }, [visibleEvents.length]);
 
-  const goldSamples = goldTimeline.filter((entry, index) => (entry.minute ?? index) * 60 <= matchSec);
+  const goldSamples = goldTimeline.filter((entry, index) => (entry.second ?? (entry.minute ?? index) * 60) <= matchSec);
   const chartSamples = revealedEnd ? goldTimeline : goldSamples;
   const goldScale = Math.max(1000, ...chartSamples.map(entry => Math.abs(entry.g1 - entry.g2)));
   const turningPoints = useMemo(() => {
@@ -409,9 +409,9 @@ const MatchTimeline = ({
               const delta = sample.g1 - sample.g2;
               const minute = sample.minute ?? index;
               const lead = delta === 0 ? "Égalité" : `${delta > 0 ? leftAbbr : rightAbbr} +${fmtGold(Math.abs(delta))}`;
-              const label = `${minute} min · ${lead}`;
+              const label = `${sample.second != null ? fmtTime(sample.second) : minute + " min"} · ${lead}`;
               return <button type="button" key={minute} className="broadcast-chart-slot" aria-label={label} title={label}
-                onClick={() => seek(minute * 60)}>
+                onClick={() => seek(sample.second ?? minute * 60)}>
                 <i data-side={delta >= 0 ? "left" : "right"} style={{ height: `${Math.abs(delta) / goldScale * 50}%` }} />
               </button>;
             })}
