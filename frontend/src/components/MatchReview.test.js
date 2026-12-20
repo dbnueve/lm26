@@ -1,4 +1,18 @@
-import { checkpoints, explainGap, roleSwings } from "./MatchReview";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { checkpoints, explainGap, roleSwings, FightRow } from "./MatchReview";
+
+test("les combats affichent les participants réels du point de vue rouge", () => {
+  const fight = { second: 1540, location: "baron", team: 2, gold_gap: 300, replay_cores: [8, 6],
+    participants: [["ADC"], ["MID"]], casualties: [1, 0], vision: [0, 1] };
+  const node = document.createElement("section");
+  node.innerHTML = renderToStaticMarkup(<FightRow fight={fight} blue={false} />);
+  const html = node.textContent;
+  expect(html).toContain("25:40");
+  expect(html).toContain("MID contre ADC");
+  expect(html).toContain("-300 or");
+  expect(html).toContain("Combat gagné");
+});
 
 test("les écarts de revenu par poste ignorent les achats et les relevés incomplets", () => {
   const player = (position, total) => ({position, gold_timeline: [

@@ -38,6 +38,18 @@ export function checkpoints(gold, blue) {
     });
 }
 
+export function FightRow({ fight, blue }) {
+  const us = blue ? 0 : 1;
+  const pair = key => [fight[key][us], fight[key][1-us]].join(" / ");
+  const gap = fight.gold_gap * (blue ? 1 : -1);
+  return <article style={{paddingBlock: 10, borderBottom: "1px solid var(--border)"}}>
+    <strong>{Math.floor(fight.second / 60)}:{String(fight.second % 60).padStart(2, "0")} · {fight.location} · {fight.team === us+1 ? "Combat gagné" : "Combat perdu"}</strong>
+    <div>Avant le combat · {gap > 0 ? "+" : ""}{gap.toLocaleString("fr-FR")} or</div>
+    <div>Votre équipe / adversaire · Objets terminés {pair("replay_cores")} · Balises proches {pair("vision")} · Morts {pair("casualties")}</div>
+    <small>{fight.participants[us].join(", ")} contre {fight.participants[1-us].join(", ")}</small>
+  </article>;
+}
+
 export default function MatchReview({ details, blue, team }) {
   const points = checkpoints(details.gold_timeline || [], blue);
   if (!points.length) return null;
@@ -80,16 +92,13 @@ export default function MatchReview({ details, blue, team }) {
         </div>)}
       </details>}
     </div>)}
-    {contests.length > 0 && <p>Fin de partie · {contests.filter(c => c.action === "defence").length} défenses réussies
-      {" · "}{contests.at(-1).team === (blue ? 1 : 2) ? "Percée de votre équipe" : "Percée adverse"}</p>}
-    {contests.filter(c => Number.isFinite(c.gold_gap)).map(c => {
-      const gap = blue ? c.gold_gap : -c.gold_gap;
-      return <p key={c.minute}>{c.minute} min · {c.action === "control" ? "Contrôle" :
-        c.action === "defence" ? "Défense" : "Percée"} · {gap > 0 ? "+" : ""}{gap.toLocaleString("fr-FR")} or
-        {c.replay_cores?.length === 2 && <> · Objets terminés {c.replay_cores[blue ? 0 : 1]} contre {c.replay_cores[blue ? 1 : 0]}
-          {c.replay_roles.length < 5 && ` (${c.replay_roles.join(" / ")})`}</>}
-      </p>;
-    })}
+    {details.engagements?.length > 0 ? <details>
+      <summary style={{ cursor: "pointer" }}>Combats · {details.engagements.length} engagements</summary>
+      {details.engagements.map((fight, i) => <FightRow key={i} fight={fight} blue={blue} />)}
+    </details> : contests.map((c, i) => <p key={i}>{c.minute} min · {c.team === (blue ? 1 : 2) ? "Avantage allié" : "Avantage adverse"}
+      {Number.isFinite(c.gold_gap) && " · " + (blue ? c.gold_gap : -c.gold_gap) + " or"}
+      {c.replay_cores?.length === 2 && " · Objets terminés " + c.replay_cores[blue ? 0 : 1] + " contre " + c.replay_cores[blue ? 1 : 0]}
+    </p>)}
     <strong>Travail conseillé</strong> · {advice}
   </section>;
 }
