@@ -130,6 +130,44 @@ button:is(.btn-primary, .btn-secondary, .btn-ghost) > svg { display: inline-bloc
 }
 
 .workspace-location, .workspace-club, .workspace-club-identity, .workspace-budget { display: flex; align-items: center; gap: 10px; }
+.page-finder-trigger, .page-finder > div, .page-finder li, .network-quality {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.page-finder-trigger, .page-finder button {
+  color: var(--text-2);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.page-finder-trigger:hover { color: var(--accent); }
+.page-finder-trigger kbd { color: var(--text-2); font-size: 10px; }
+.page-finder {
+  margin: 12vh auto auto;
+  width: min(460px, 92vw);
+  background: var(--surface-1);
+  color: var(--text-1);
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  padding: 12px;
+  box-shadow: 0 24px 70px #0009;
+}
+.page-finder::backdrop { background: #030811b8; backdrop-filter: blur(5px); }
+.page-finder input { flex: 1; min-width: 0; background: transparent; border: 0; color: inherit; }
+.page-finder ul { list-style: none; max-height: 52dvh; overflow-y: auto; margin: 8px 0 0; padding: 0; }
+.page-finder li { padding: 12px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.page-finder li[aria-selected=true], .page-finder li:hover { color: var(--accent); background: var(--surface-2); }
+.page-finder small { margin-left: auto; color: var(--text-2); }
+.network-quality { color: var(--accent); font: 12px monospace; white-space: nowrap; }
+.network-quality::before { content: ""; height: 6px; width: 6px; border-radius: 50%; background: currentColor; }
+@media (max-width: 950px) {
+  .page-finder-trigger :is(span,kbd) { display:none; }
+  .workspace-topbar .workspace-club { gap: 8px; }
+}
 .workspace-location { min-width: 0; white-space: nowrap; }
 .workspace-location span { color: var(--text-2); font-size: 12px; }
 .workspace-location span::after { content: '/'; color: var(--border-strong); margin-left: 10px; }

@@ -196,13 +196,21 @@ Pour les nouvelles parties, `live_match.py` avance par pas de dix secondes. Les 
 
 Les captures de structures nécessitent des attaquants sur place et la progression de la vague. Après les trois tours de la voie, l’inhibiteur doit être détruit pour atteindre les deux tours du Nexus. Il revient après cinq minutes. Une défense peut interrompre le siège.
 
-Le prêt de développement se propose dans **Effectif** en saison régulière pour un remplaçant de l’académie sans promesse de titularisation. Le salaire reste à la charge du club. Le joueur progresse dans la limite de son potentiel et revient aux playoffs. Le prêt reste abstrait, sans matchs attribués à une équipe réelle.
+Le prêt de développement se propose dans **Effectif** en saison régulière pour un remplaçant de l’académie sans promesse de titularisation. Le joueur progresse dans la limite de son potentiel et revient aux playoffs. Retrouvez ses manches, victoires et K/D/A simulés dans sa fiche.
 
 Dans **Historique**, les distinctions nationales utilisent la moyenne des notes sur au moins cinq manches. Les records internationaux utilisent les rencontres sauvegardées avec leur compétition. Les anciens splits sans ces champs restent consultables.
 
 Dans **Scouting**, demander un rapport commence trois semaines d’observation. La fourchette de potentiel se resserre chaque semaine. La comparaison avec le titulaire utilise les caractéristiques mesurées chez les deux joueurs. Un essai par semaine permet de tester une recrue sans modifier l’effectif ni le classement. Les recrues du vivier de 22 ans ou moins rejoignent l’académie jusqu’à leur titularisation.
 
 ### Progression de carrière
+
+Utilisez **Ctrl K** ou la loupe pour trouver une page. Les flèches changent la sélection, Entrée ouvre la page et Échap ferme la recherche. En multijoueur, la barre du haut indique le temps aller-retour mesuré avec le serveur.
+
+Après deux défaites consécutives, la boîte mail permet de privilégier le repos ou une revue collective. Un joueur recruté comme titulaire qui reste deux semaines sur le banc peut demander un entretien. Le jeu vérifie sa participation au prochain match avant d'appliquer les effets sur le moral.
+
+Les retraites sont des règles de simulation. À la fin de l’année, un joueur sans contrat part à 36 ans ou dès 33 ans si sa moyenne du dernier split est inférieure à 5,5 sur 10. Les retraites apparaissent dans les archives.
+
+Les déplacements contournent douze obstacles simplifiés de la jungle. Les coordonnées restent des estimations du moteur. Le placement dépend de la santé et des caractéristiques du champion.
 
 En draft solo, une fois les dix champions choisis, utilisez les sélecteurs de poste de votre équipe pour échanger deux affectations, puis **Valider les postes**. Les synergies professionnelles sont calculées sur les parties identifiables antérieures à la date de draft, avec un minimum de cinq observations du duo.
 

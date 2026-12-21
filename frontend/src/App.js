@@ -180,6 +180,11 @@ function App() {
   // When a multiplayer session is active, subscribe to its WS and refetch
   // game data on any server-pushed event. This is the simplest possible
   // sync strategy: server is truth, frontend just reacts to "something changed".
+  const refreshTimer = useRef(null);
+  useEffect(() => () => {
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = null;
+  }, [mp2.sid, mp2.token]);
   const onMp2Event = useCallback((event, data) => {
     // Fan-out to any listening component (e.g. TeamPicker refreshes its
     // "taken teams" map on peer picks). Skip heartbeat noise.
@@ -203,7 +208,13 @@ function App() {
       setCurrentPage("dashboard");
       resumedDraftRef.current = null;
     }
-    loadGameData();
+    // Merge simultaneous notifications without delaying subsequent bursts.
+    if (refreshTimer.current === null) {
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        loadGameData();
+      }, 100);
+    }
   }, [loadGameData]);
   const socket = useMp2Socket(mp2.sid, mp2.token, onMp2Event);
 
@@ -735,6 +746,8 @@ function App() {
         </div>
       )}
       <Navigation
+        online={Boolean(mp2.sid && socket.connected)}
+        latency={socket.latency}
         currentPage={currentPage}
         setCurrentPage={setCurrentPage}
         userTeam={userTeamData}

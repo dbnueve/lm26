@@ -57,7 +57,74 @@ function NavGroups({ currentPage, onNavigate, unread, mobile = false }) {
   ));
 }
 
-export default function Navigation({ currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0 }) {
+const normalize = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function PageFinder({ navigate }) {
+  const dialog = useRef(null);
+  const input = useRef(null);
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const matches = NAV_GROUPS.flatMap(group => group.items.map(item => ({ ...item, group: group.title })))
+    .filter(item => normalize(item.label + " " + item.group).includes(normalize(query.trim())));
+  function open() {
+    setQuery("");
+    setIndex(0);
+    dialog.current.showModal();
+    input.current.focus();
+  }
+  useEffect(() => {
+    const shortcut = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" &&
+          !document.querySelector("dialog[open], [aria-modal=true], .modal-overlay")) {
+        e.preventDefault();
+        open();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+  useEffect(() => {
+    dialog.current.querySelector("[aria-selected=true]")?.scrollIntoView({block: "nearest"});
+  }, [index, query]);
+  function pick(id) {
+    dialog.current.close();
+    navigate(id);
+  }
+  return <>
+    <button className="page-finder-trigger" type="button" aria-label="Rechercher une page" onClick={open}>
+      <MagnifyingGlass size={17}/><span>Accès rapide</span><kbd>Ctrl K</kbd>
+    </button>
+    <dialog ref={dialog} className="page-finder" aria-label="Accès rapide">
+      <div>
+        <MagnifyingGlass size={18}/>
+        <input ref={input} placeholder="Rechercher une page" role="combobox" aria-label="Page"
+          aria-expanded="true" aria-controls="page-options" aria-activedescendant={matches[index] && "page-" + matches[index].id}
+          value={query} onChange={e => { setQuery(e.target.value); setIndex(0); }}
+          onKeyDown={e => {
+            if (!matches.length) return;
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              pick(matches[index].id);
+            }
+            if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+              e.preventDefault();
+              setIndex((index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+            }
+          }} />
+        <button type="button" aria-label="Fermer la recherche" onClick={() => dialog.current.close()}><X size={18}/></button>
+      </div>
+      <ul role="listbox" id="page-options" aria-label="Pages">
+        {matches.map(({id, icon: Icon, label, group}, i) =>
+          <li role="option" key={id} id={"page-" + id} aria-selected={i === index} onClick={() => pick(id)}>
+            <Icon size={18}/>{label}<small>{group}</small>
+          </li>)}
+      </ul>
+      {!matches.length && <p role="status">Aucune page trouvée.</p>}
+    </dialog>
+  </>;
+}
+
+export default function Navigation({ currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0, online, latency }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = useRef(null);
   const drawer = useRef(null);
@@ -103,6 +170,10 @@ export default function Navigation({ currentPage, setCurrentPage, userTeam, onCh
         </div>
         {userTeam && (
           <div className="workspace-club">
+            {online && <span className="network-quality" title="Temps aller-retour du serveur multijoueur">
+              {latency == null ? "En ligne" : latency + " ms"}
+            </span>}
+            <PageFinder navigate={navigate} />
             <div className="workspace-budget">
               <span>Budget</span><strong>{formatMoney(userTeam.budget)}</strong>
             </div>

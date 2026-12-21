@@ -27,6 +27,8 @@ const WS_BASE = BACKEND_BASE
  */
 export function useMp2Socket(sid, token, onEvent) {
   const [connected, setConnected] = useState(false);
+  const [latency, setLatency] = useState(null);
+  const heartbeat = useRef(null);
   const [peers, setPeers] = useState([]);
   const wsRef = useRef(null);
   const onEventRef = useRef(onEvent);
@@ -45,6 +47,9 @@ export function useMp2Socket(sid, token, onEvent) {
 
   const connect = useCallback(() => {
     if (!sid || !token) return;
+    clearInterval(heartbeat.current);
+    setConnected(false);
+    setLatency(null);
     const generation = ++socketGenerationRef.current;
     const url = `${WS_BASE}/ws/mp2/${encodeURIComponent(sid)}?token=${encodeURIComponent(token)}`;
     let ws;
@@ -59,17 +64,35 @@ export function useMp2Socket(sid, token, onEvent) {
 
     const isCurrentSocket = () => mountedRef.current && wsRef.current === ws && socketGenerationRef.current === generation;
 
-    ws.onopen = () => {
+    let lastPacket = Date.now();
+    let ping = null;
+    const probe = () => {
       if (!isCurrentSocket()) return;
-      attemptsRef.current = 0;
-      setConnected(true);
+      if (Date.now() - lastPacket > 45000) {
+        clearInterval(heartbeat.current);
+        wsRef.current = null;
+        ws.close();
+        setConnected(false);
+        setLatency(null);
+        scheduleReconnect();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        ping = Date.now();
+        ws.send(JSON.stringify({ type: "ping" }));
+      }
     };
+    heartbeat.current = setInterval(probe, 15000);
 
     ws.onmessage = (ev) => {
       if (!isCurrentSocket()) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       const { event, data } = msg || {};
+      lastPacket = Date.now();
+      if (event === "pong") {
+        if (ping !== null) setLatency(Math.max(0, lastPacket - ping));
+        ping = null;
+        return;
+      }
 
       // Built-in handlers before forwarding
       if (event === "ping") {
@@ -77,6 +100,9 @@ export function useMp2Socket(sid, token, onEvent) {
         return;
       }
       if (event === "hello") {
+        attemptsRef.current = 0;
+        setConnected(true);
+        probe();
         const names = (data?.players || [])
           .map((p) => p.username)
           .filter(Boolean);
@@ -100,6 +126,8 @@ export function useMp2Socket(sid, token, onEvent) {
       // Otherwise a stale HPM/proxy close can schedule an extra connection
       // and produce repeated WS shutdown/write-after-end errors.
       if (wsRef.current !== ws) return;
+      clearInterval(heartbeat.current);
+      setLatency(null);
        setConnected(false);
       wsRef.current = null;
        scheduleReconnect();
@@ -130,7 +158,17 @@ export function useMp2Socket(sid, token, onEvent) {
       return () => {};
     }
     connect();
+    const online = () => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) return;
+      clearTimeout(reconnectRef.current);
+      reconnectRef.current = null;
+      wsRef.current?.close();
+      connect();
+    };
+    window.addEventListener("online", online);
     return () => {
+      window.removeEventListener("online", online);
+      clearInterval(heartbeat.current);
       if (reconnectRef.current) {
         clearTimeout(reconnectRef.current);
         reconnectRef.current = null;
@@ -159,5 +197,5 @@ export function useMp2Socket(sid, token, onEvent) {
     connect();
   }, [connect]);
 
-  return { connected, send, peers, retry };
+  return { connected, send, peers, retry, latency };
 }
