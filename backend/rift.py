@@ -1,5 +1,6 @@
 """Spatial state shared by combat, the shop and the replay (map units from 0 to 100)."""
 from math import dist
+from terrain import route
 
 from match_economy import respawn_delay
 from match_items import player_inventory
@@ -170,14 +171,20 @@ class Participant:
                     goal = min(ahead, key=lambda pt: dist(self.xy, pt))
                     job = "rotation"
         speed = 2.15 if dist(self.xy, BASE[self.side]) < 22 else 1.65
-        length = dist(self.xy, goal)
-        if length > elapsed * speed:
-            k = elapsed * speed / length
-            self.xy = (x + (goal[0] - x) * k, y + (goal[1] - y) * k)
-            self.record(t, "rotation")
-        else:
-            self.xy = goal
-            self.record(t, job)
+        remaining = elapsed * speed
+        path = route(self.xy, goal)
+        for i, point in enumerate(path):
+            length = dist(self.xy, point)
+            if length > remaining:
+                ratio = remaining / length
+                self.xy = tuple(a + (b-a)*ratio for a, b in zip(self.xy, point))
+                self.record(t, "rotation")
+                return
+            self.xy = point
+            remaining -= length
+            if i < len(path)-1 and remaining > .01:
+                self.record(round(t - remaining/speed, 3), "rotation")
+        self.record(t, job if self.xy == goal or job != "camp" else "rotation")
 
     def snapshot(self, minute):
         record = {"minute": minute, "gold": self.shop.earned, "gold_earned": self.shop.earned,

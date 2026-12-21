@@ -52,7 +52,14 @@ class Combat:
         rng = game.rng
         killer = rng.choices(allies, [KILL_WEIGHT[p.role] * (1 + p.power / 50)
                                       * (1 + (p.skill("aggression") - 75) / 160) for p in allies])[0]
-        victim = rng.choices(victims, [TARGET_WEIGHT[p.role] * (1 + (75 - p.skill("survival")) / 110)
+        assassin = "ass" in CHAMP_TRAITS.get(killer.row.get("champion"), ("", 0, ()))[2]
+        protected = any("dis" in CHAMP_TRAITS.get(p.row.get("champion"), ("", 0, ()))[2]
+                        for p in victims)
+        def exposure(p):
+            if p.role in ("ADC", "MID"):
+                return (1.45 if assassin else 1) * (.8 if protected and len(victims) > 1 else 1)
+            return 1
+        victim = rng.choices(victims, [exposure(p) * TARGET_WEIGHT[p.role] * (1 + (75 - p.skill("survival")) / 110)
                                        * (1.7 - p.health / 140) * (.8 if p.flash_ready <= game.t else 1)
                                        for p in victims])[0]
         opp = game.teams[killer.side][victim.role]
@@ -98,6 +105,8 @@ class Combat:
         readiness = 0
         for p in participants:
             _, cc, tags = CHAMP_TRAITS.get(p.row.get("champion"), ("", 0, ()))
+            readiness += 1.5 * ("eg" in tags and phase == "early") + 2 * ("scl" in tags and phase == "late")
+            readiness += 1.5 * ("sp" in tags and len(participants) <= 2)
             readiness += (p.health - 100) / 17 + .7 * (p.flash_ready <= g.t)
             readiness += (1 + cc * .35 + .7 * ("tf" in tags and len(participants) >= 3)) * (p.ultimate_ready <= g.t)
         return (readiness / len(participants) + .52 * g.powers[side] + 6.5 * len(participants) + (1.65 if g.t >= 1200 else 1.0) * items_and_skill

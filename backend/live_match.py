@@ -175,6 +175,7 @@ class Match:
         return lane.wave, lane.name
 
     def move(self):
+        from draft_ai import CHAMP_TRAITS
         rng, t = self.rng, self.t
         for p in self.players:
             goal, job = self.assignment(p)
@@ -185,8 +186,16 @@ class Match:
             if job not in ("camp", "retreat"):
                 # Move around the active wave instead of standing on its centre.
                 offset = 2 if job in PITS or job == "siege" else 3.8
-                goal = (goal[0] + rng.uniform(-offset, offset) - sign(p.side) * 1.8,
-                        goal[1] + rng.uniform(-offset, offset) + sign(p.side) * 1.8)
+                tags = CHAMP_TRAITS.get(p.row.get("champion"), ("", 0, ()))[2]
+                spacing = 1.8
+                if p.health < 35:
+                    spacing = 4.5
+                elif "tank" in tags or ("eng" in tags and p.ultimate_ready <= t):
+                    spacing = .4
+                elif p.role == "ADC" or "pok" in tags:
+                    spacing = 2.8
+                goal = (goal[0] + rng.uniform(-offset, offset) - sign(p.side) * spacing,
+                        goal[1] + rng.uniform(-offset, offset) + sign(p.side) * spacing)
             p.move(t, goal, job, reset=regular or retreat)
             if p.job == "camp" and not p.dead_until and self.camp_ready[goal] <= t:
                 self.camp_ready[goal] = t + 120
