@@ -14,6 +14,28 @@ def host_for(state, player, humans):
     return min(options, key=lambda tid: (competition(tid), tid), default=None)
 
 
+def record_fixture(lineups, winner, rng):
+    """Distribute the simulated reserve score across the players on the pitch."""
+    for tid, lineup in lineups.items():
+        for player in lineup.values():
+            record = player.setdefault("reserve_stats", {"games": 0, "wins": 0, "kills": 0,
+                                                        "deaths": 0, "assists": 0})
+            record["games"] += 1
+            record["wins"] += int(tid == winner)
+    for tid, lineup in lineups.items():
+        enemies = list(next(other for club, other in lineups.items() if club != tid).values())
+        allies = list(lineup.values())
+        weights = [max(1, p["rating"]) * {"SUPPORT": .3, "ADC": 1.4, "MID": 1.25}.get(p["position"], 1)
+                   for p in allies]
+        for _ in range(max(1, round(rng.gauss(17 if winner == tid else 10, 4)))):
+            killer = rng.choices(allies, weights=weights)[0]
+            killer["reserve_stats"]["kills"] += 1
+            rng.choice(enemies)["reserve_stats"]["deaths"] += 1
+            for teammate in allies:
+                if teammate is not killer and rng.random() < (.75 if teammate["position"] == "SUPPORT" else .48):
+                    teammate["reserve_stats"]["assists"] += 1
+
+
 def academy_round(state, week):
     clubs = sorted(state["teams"])
     if len(clubs) < 2:
@@ -48,6 +70,7 @@ def academy_round(state, week):
         def strength(tid):
             return sum(p["rating"] for p in lineups[tid].values()) / len(lineups[tid]) + rng.gauss(0, 6)
         winner = max((a, b), key=strength)
+        record_fixture({a: lineups[a], b: lineups[b]}, winner, rng)
         for tid, opponent in ((a, b), (b, a)):
             record = table[tid]
             record.update(games=record["games"] + 1, wins=record["wins"] + int(tid == winner),

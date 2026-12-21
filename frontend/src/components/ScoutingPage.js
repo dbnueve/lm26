@@ -484,6 +484,8 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                       {delta !== null && ` · Écart ${delta >= 0 ? "+" : ""}${delta}`}</p>
                     <p>Observation · {sp.observed_weeks || 0}/3 semaines. Demander un rapport lance le suivi.</p>
                     <AttributeComparison player={sp} starter={starter} />
+                    {[["Ce split", sp.reserve_stats], ["Split précédent", sp.previous_reserve_stats]].map(([label, row]) =>
+                      row && <p key={label}>Réserve simulée · {label} · {row.wins} V en {row.games} manches · K/D/A cumulé {row.kills}/{row.deaths}/{row.assists}</p>)}
                     {sp.attribute_profile && <p>Note calculée sur {sp.attribute_profile.games} parties · {sp.attribute_profile.source}</p>}
                   </section>
                   <p>{SOURCE_LABELS[evidence.source]}

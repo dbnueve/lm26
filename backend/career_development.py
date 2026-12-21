@@ -37,6 +37,15 @@ def record_rivalry(club, opponent, won, rows, players):
     return f"{sum(results)} victoires en {len(results)} manches contre {opponent['name']}. Moral des participants {delta:+d}."
 
 
+def retirement_due(player):
+    """Career rule for veterans at the end of their contract only."""
+    age = player.get("age")
+    if not age or player.get("contract_years", 0) > 0:
+        return False
+    form = player.get("last_split_perf")
+    return age >= 36 or (age >= 33 and form is not None and form < 5.5)
+
+
 def age_prospects(pool):
     for pid, player in list(pool.items()):
         if not player.get("is_newgen"):
@@ -45,7 +54,9 @@ def age_prospects(pool):
         if player["age"] > 23:
             del pool[pid]
             continue
-        gain = min(max(0, player["potential"] - player["rating"]), 3 if player["age"] <= 20 else 1)
+        reserve = player.get("reserve_stats") or {}
+        bonus = int(reserve.get("games", 0) >= 5 and reserve["wins"] * 2 >= reserve["games"])
+        gain = min(max(0, player["potential"] - player["rating"]), (3 if player["age"] <= 20 else 1) + bonus)
         player["rating"] += gain
         player["rating_seed"] = player["rating"]
 
@@ -169,6 +180,7 @@ def honours(state, team_id):
     for (pid, _), n in titles.items():
         careers[pid]["titles"] = n
     return {"records": records, "moves": moves[::-1], "awards": awards[::-1],
+            "retirements": [row for split in reversed(state.get("history", [])) for row in split.get("retirements", [])],
             "international": international, "international_awards": international_awards[::-1], "careers": sorted(careers.values(), key=lambda p: -p["games"]),
             "rival": {"team": rival, **duels[rival]} if rival and sum(duels[rival].values()) >= 4 else None,
             "champions": [{"id": pid, "name": name, "titles": n}

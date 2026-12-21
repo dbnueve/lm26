@@ -3732,12 +3732,32 @@ def _is_human_team(team_id: str) -> bool:
 
 
 def _process_market_expiry(protected_team_ids):
+    from career_development import retirement_due
+    for pid, veteran in list(GAME_STATE["players"].items()):
+        if not retirement_due(veteran):
+            continue
+        club = GAME_STATE["teams"].get(veteran.get("team_id"))
+        if club and pid in club["roster"]:
+            club["roster"].remove(pid)
+            if club["id"] in protected_team_ids:
+                _add_inbox_message("board", veteran["name"], "Fin de carrière",
+                                   f"Je prends ma retraite à la fin de mon contrat. Mon poste de {veteran['position']} se libère.",
+                                   recipient=club["id"])
+        GAME_STATE["history"][-1].setdefault("retirements", []).append({
+            "id": pid, "name": veteran["name"], "club": club["name"] if club else "Agent libre",
+            "season": GAME_STATE["season"] - 1, "age": veteran["age"],
+            "identity": list(scouting_identity(veteran))})
+        del GAME_STATE["players"][pid]
     for team in GAME_STATE["teams"].values():
         for player in _market_roster(team):
             if player.get("contract_years", 1) > 0:
                 continue
             wage = requested_salary(player, team, starter=player.get("is_starter", True))
-            if team["id"] not in protected_team_ids and player.get("is_starter", True) and _can_commit_market_offer(
+            successor = any(p["position"] == player["position"] and p["id"] != player["id"]
+                            and p.get("contract_years", 0) > 0 and (p.get("age") or 99) <= 23
+                            and p["rating"] >= player["rating"] - 2 for p in _market_roster(team))
+            transition = successor and (player.get("age") or 0) >= 29
+            if team["id"] not in protected_team_ids and not transition and player.get("is_starter", True) and _can_commit_market_offer(
                 team, 0, wage, replace_wage=player.get("salary", 0),
             ):
                 player.update(contract_years=2, salary=wage)
@@ -5838,6 +5858,9 @@ async def advance_to_next_split(change_team: bool = False):
     # Rebuild teams and AI rosters
     GAME_STATE["teams"] = {}
     GAME_STATE["players"] = {pid: p for pid, p in previous_players.items() if p.get("team_id") is None}
+    for free in GAME_STATE["players"].values():
+        if free.get("age") is not None:
+            free["age"] += .5
     
     # Re-use same league team base data but only for teams in new split
     active_league = GAME_STATE.get("league", "LEC")
@@ -5891,6 +5914,8 @@ async def advance_to_next_split(change_team: bool = False):
     # Keep scouting identities and replenish the pool without duplicating signed players.
     active_league = GAME_STATE.get("league", "LEC")
     signed_identities = {scouting_identity(player) for player in GAME_STATE["players"].values()}
+    signed_identities.update(tuple(row["identity"]) for split in GAME_STATE["history"]
+                             for row in split.get("retirements", []) if row.get("identity"))
     pool = GAME_STATE.get("erl_players") or {}
     if new_year:
         from career_development import age_prospects
@@ -5916,6 +5941,10 @@ async def advance_to_next_split(change_team: bool = False):
         player["is_newgen"] = True
         GAME_STATE["erl_players"][player["id"]] = player
     
+    for group in (GAME_STATE["players"], GAME_STATE["erl_players"]):
+        for player in group.values():
+            if player.get("reserve_stats"):
+                player["previous_reserve_stats"] = player.pop("reserve_stats")
     # 6 — Update champion tiers from the finished split, then reset stats
     update_meta_from_split_stats()
     GAME_STATE["champion_stats"] = {}

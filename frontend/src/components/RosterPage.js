@@ -83,6 +83,7 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
             onClick={() => onSwapPlayers(p.id, players.find(q => q.position === p.position && q.is_starter).id)}>
             Promouvoir et titulariser
           </button>
+          {p.reserve_stats && <span> · Réserve · K/D/A cumulé {p.reserve_stats.kills}/{p.reserve_stats.deaths}/{p.reserve_stats.assists} · </span>}
           {p.development_loan ? <span> En prêt · {p.development_loan.club} · {p.development_loan.wins || 0} V sur {p.development_loan.games || 0} matchs · {p.development_loan.weeks} semaines · Retour aux playoffs</span>
             : phase === "regular" && p.promised_role !== "starter" && <button className="btn-secondary" disabled={busy}
               onClick={() => loan(p)}>Prêt de développement · +0,15/semaine</button>}

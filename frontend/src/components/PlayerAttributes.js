@@ -53,6 +53,8 @@ export default function PlayerAttributes({ player }) {
 
   return <section>
     <h3>Caractéristiques sur 100</h3>
+    {player.reserve_stats?.games > 0 && <p>Réserve simulée · {player.reserve_stats.wins} V sur {player.reserve_stats.games} manches
+      {" · K/D/A cumulé "}{player.reserve_stats.kills}/{player.reserve_stats.deaths}/{player.reserve_stats.assists}</p>}
     {profile ? <>
       <p>{profile.games} parties · {profile.source}{profile.as_of ? " · Référence 2026" : " · Saison simulée"}</p>
       {profile.role_size > 1 && <p>Performance au poste · {profile.sample_league} {profile.league_rank}/{profile.league_size}

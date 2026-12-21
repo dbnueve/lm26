@@ -4,9 +4,12 @@ const labels = { kills: "Éliminations", assists: "Assistances", cs: "Farm", vis
 
 export default function CareerArchive({ archive }) {
   const { records, champions, moves, rival } = archive;
-  if (!champions.length && !moves.length && !Object.keys(records).length) return null;
+  if (!champions.length && !moves.length && !Object.keys(records).length && !archive.retirements?.length) return null;
   return <section className="card" style={{ padding: 18, marginBottom: 18 }}>
     <h3>Archives des splits terminés</h3>
+    {archive.retirements?.length > 0 && <details><summary>Fins de carrière simulées</summary>
+      {archive.retirements.map(r => <p key={r.id}>{r.season} · {r.name} · {r.club} · {r.age} ans</p>)}
+    </details>}
     {archive.awards?.length > 0 && <details><summary>Joueurs du split · meilleure note moyenne sur au moins cinq manches nationales</summary>
       {archive.awards.map((a,i) => <p key={i}>{a.split} · {a.player} · {a.average}/10 sur {a.games} manches</p>)}
     </details>}
