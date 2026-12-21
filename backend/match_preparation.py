@@ -75,7 +75,7 @@ def fixtures(state, team_id):
 
 
 def lineups(state, team, original_rosters):
-    from simulation import preferred_lineup
+    from player_performance import preferred_lineup
 
     team_id = club_id(team)
     club = state.get("teams", {}).get(team_id, {})

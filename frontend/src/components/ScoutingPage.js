@@ -236,7 +236,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
     { key: null,             label: "Joueur",     sortable: false },
     { key: "position",       label: "Pos",        sortable: false },
     { key: "age",            label: "Âge",        sortable: true  },
-    { key: "rating",         label: "Note globale", sortable: true },
+    { key: "rating",         label: "Note", sortable: true },
     { key: "potential",      label: "Potentiel",  sortable: true  },
     { key: "league",         label: "Ligue",      sortable: false },
     { key: "asking_price", label: "Coût",       sortable: true  },
@@ -250,10 +250,10 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
 
   return (
     <div className="animate-slide-up">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div>
           <h2 className="font-heading" style={{ fontSize: 32, marginBottom: 4 }}>
-            Scouting — Toutes ligues
+            Scouting
           </h2>
           <p style={{ color: "var(--text-2)", fontSize: 13 }}>
             {allPlayers.length} joueurs disponibles · Les joueurs internationaux coûtent 2× plus cher
@@ -284,7 +284,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
       </div>
 
       {/* Major league tabs */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 16, borderBottom: "1px solid var(--border)", paddingBottom: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16, borderBottom: "1px solid var(--border)", paddingBottom: 12 }}>
         <button
           className={majorLeague === "ALL" ? "btn-primary" : "btn-secondary"}
           onClick={() => handleMajorLeague("ALL")}
@@ -329,7 +329,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
             padding: "10px 14px", color: "var(--text-1)", borderRadius: "var(--radius-xs)", width: 220
           }}
         />
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {["ALL", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(pos => (
             <button key={pos}
               className={positionFilter === pos ? "btn-primary" : "btn-secondary"}

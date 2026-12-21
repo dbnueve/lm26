@@ -3,7 +3,7 @@ from collections import Counter
 
 from app_state import GAME_STATE
 from finances import record_training_expense
-from simulation import preferred_lineup
+from player_performance import preferred_lineup
 from career_development import practice_together
 
 TRAINING_CONFIG = {

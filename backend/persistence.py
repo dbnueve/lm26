@@ -14,15 +14,49 @@ def register_post_load_hook(fn: Callable[[], None]) -> None:
     _post_load_hooks.append(fn)
 
 
+def packed_save(game):
+    """Store repeated lane and player field names once per archived split."""
+    history = []
+    version = 2
+    for split in game.get("history", []):
+        lanes = split.get("analysis_lanes") or []
+        if not lanes or not all(isinstance(row.get(k), dict) for row in lanes for k in ("blue", "red")):
+            history.append(split)
+            continue
+        columns = [list(lanes[0]), list(lanes[0]["blue"]), list(lanes[0]["red"])]
+        if any(set(data) != set(keys) for row in lanes
+               for data, keys in zip((row, row["blue"], row["red"]), columns)):
+            history.append(split)
+            continue
+        rows = [[row[k] for k in columns[0] if k not in ("blue", "red")] +
+                [[row[side][k] for k in keys] for side, keys in zip(("blue", "red"), columns[1:])]
+                for row in lanes]
+        version = 3
+        record = dict(split)
+        del record["analysis_lanes"]
+        record["lane_table"] = [columns, rows]
+        history.append(record)
+    return {**game, "history": history, "save_version": version}
+
+
 def read_save(path: Path):
     with path.open(encoding="utf-8") as stream:
         data = json.load(stream)
-    if (not isinstance(data, dict) or data.get("save_version", 1) not in (1, 2) or not data.get("initialized")
+    if (not isinstance(data, dict) or data.get("save_version", 1) not in (1, 2, 3) or not data.get("initialized")
             or not isinstance(data.get("teams"), dict) or not data["teams"]
             or not isinstance(data.get("players"), dict)
             or not isinstance(data.get("schedule"), list)
             or (data.get("user_team") and data["user_team"] not in data["teams"])):
         raise ValueError("Sauvegarde incomplète")
+    if data.get("save_version") == 3:
+        for split in data["history"]:
+            if "lane_table" in split:
+                (columns, blue, red), rows = split.pop("lane_table")
+                fields = [k for k in columns if k not in ("blue", "red")]
+                split["analysis_lanes"] = [
+                    {**dict(zip(fields, row[:-2], strict=True)),
+                     "blue": dict(zip(blue, row[-2], strict=True)),
+                     "red": dict(zip(red, row[-1], strict=True))} for row in rows]
     return data
 
 
@@ -35,7 +69,7 @@ def save_state(*, restoring=False):
     try:
         # Encode once with the accelerated encoder rather than issuing millions
         # of tiny writes for a career containing detailed replays.
-        payload = json.dumps({**GAME_STATE, "save_version": 2}, allow_nan=False,
+        payload = json.dumps(packed_save(GAME_STATE), allow_nan=False,
                              ensure_ascii=False, separators=(",", ":"))
         tmp.write_text(payload, encoding="utf-8")
         if path.exists() and not restoring:

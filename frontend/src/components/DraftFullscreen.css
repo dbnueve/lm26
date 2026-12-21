@@ -33,6 +33,17 @@
   min-height: 0;
 }
 .draft-fullscreen-user { grid-area: user; }
+.draft-fullscreen-user > div:last-child > div {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.draft-fullscreen-user select {
+  min-width: 0;
+  color: var(--text-1);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  padding: 4px;
+}
 .draft-fullscreen-enemy { grid-area: enemy; }
 .draft-fullscreen-team {
   min-width: 0;

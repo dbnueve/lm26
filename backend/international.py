@@ -7,8 +7,6 @@ they require GAME_STATE and LEAGUES_DATA.
 
 import random
 
-from simulation import simulate_match_phases
-
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
@@ -26,46 +24,6 @@ def intl_set_slot(match: dict, slot: int, team: dict) -> None:
     match["team1" if slot == 1 else "team2"] = team
     if match["team1"] is not None and match["team2"] is not None:
         match["locked"] = False
-
-
-def intl_sim(t1: dict, t2: dict, best_of: int,
-             t1_boost: float = 0, t2_boost: float = 0,
-             start_score: tuple[int, int] = (0, 0),
-             prev_games: list = None) -> dict:
-    """Simulate a full BO (or finish a partial one) until one team reaches wins_needed."""
-    wn = (best_of + 1) // 2
-    w1, w2 = start_score
-    games = list(prev_games or [])
-    t1_form = random.gauss(0, 3.0)
-    t2_form = random.gauss(0, 3.0)
-    t1_power = max(30, min(100, t1["rating"] + t1_boost + t1_form))
-    t2_power = max(30, min(100, t2["rating"] + t2_boost + t2_form))
-    while w1 < wn and w2 < wn:
-        r = simulate_match_phases(t1_power, t2_power)
-        if r["winner"] == 1:
-            w1 += 1
-        else:
-            w2 += 1
-        games.append({
-            "winner": t1["id"] if r["winner"] == 1 else t2["id"],
-            "duration": r["duration"],
-        })
-    return {"winner_id": t1["id"] if w1 > w2 else t2["id"],
-            "score1": w1, "score2": w2, "games": games}
-
-
-def intl_sim_one_game(t1: dict, t2: dict,
-                      t1_boost: float = 0, t2_boost: float = 0) -> dict:
-    """Simulate exactly one game of an international BO. Returns the game result."""
-    t1_form = random.gauss(0, 3.0)
-    t2_form = random.gauss(0, 3.0)
-    t1_power = max(30, min(100, t1["rating"] + t1_boost + t1_form))
-    t2_power = max(30, min(100, t2["rating"] + t2_boost + t2_form))
-    r = simulate_match_phases(t1_power, t2_power)
-    return {
-        "winner": t1["id"] if r["winner"] == 1 else t2["id"],
-        "duration": r["duration"],
-    }
 
 
 def intl_apply_one_game(m: dict, game: dict) -> dict:

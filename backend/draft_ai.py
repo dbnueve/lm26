@@ -490,6 +490,8 @@ def _lane_history(day, patch):
             continue
         blue, red = lane["blue"], lane["red"]
         for side, player in (("blue", blue), ("red", red)):
+            if not lane.get("id") or player.get("won") is None:
+                continue
             lineup = lineups.setdefault((lane["id"], side), [])
             for ally in lineup:
                 pair = ("duo", *sorted((ally, player["champion"])))

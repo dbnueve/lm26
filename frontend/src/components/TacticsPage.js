@@ -28,6 +28,7 @@ const PlayerAvatar = ({ name, size = 40 }) => {
 // ── Option card ──────────────────────────────────────────────────────────────
 const OptionCard = ({ label, icon: Icon, selected, onClick, disabled }) => (
   <div
+    className="tactic-option"
     onClick={() => !disabled && onClick()}
     style={{
       background: selected ? "var(--accent-dim)" : "var(--surface-1)",
@@ -38,7 +39,7 @@ const OptionCard = ({ label, icon: Icon, selected, onClick, disabled }) => (
       cursor: disabled ? "default" : "pointer",
       opacity: disabled ? 0.5 : 1,
       transition: "all 0.15s ease",
-      flex: 1,
+      flex: "1 1 90px",
       minWidth: 90,
     }}
   >
@@ -334,7 +335,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
     const botTag = tactics?.strong_side === "bot" ? "STRONG" : tactics?.strong_side === "top" ? "WEAK" : null;
 
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
         <LaneSection pos="TOP"     label="Top Lane"  icon={ArrowUp}   tactics={tactics} onUpdate={updateLane} tag={topTag} />
         <LaneSection pos="MID"     label="Mid Lane"  icon={Crosshair} tactics={tactics} onUpdate={updateLane} />
         <LaneSection pos="ADC"     label="Bot Lane"  icon={ArrowDown} tactics={tactics} onUpdate={updateLane} tag={botTag} />
@@ -417,7 +418,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
   };
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 20, height: "100%" }}>
+    <div className="tactics-layout">
       {/* Left panel */}
       <div style={{ minWidth: 0 }}>
         {/* Tab bar */}

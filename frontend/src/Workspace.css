@@ -300,16 +300,30 @@ button:is(.btn-primary, .btn-secondary, .btn-ghost) > svg { display: inline-bloc
   .dashboard-hero::before { background-size: cover; background-position: center; }
   .career-slot { min-height: 160px; }
   .scouting-table-row {
-    grid-template-columns: minmax(0, 1fr) 48px 39px 61px 51px;
-    min-width: 0;
+    grid-template-columns: minmax(96px, 1fr) 48px 39px 65px 48px;
+    min-width: 332px;
     padding-inline: 8px;
   }
   .scouting-table-row > :is(:nth-child(3), :nth-child(6)),
   .scouting-table-player > :first-child > :nth-child(2) { display: none !important; }
   .scouting-table-player > :first-child > button { padding: 4px; min-height: 28px; }
   .scouting-table-heading { font-size: 9px; }
+  .scouting-table-row .pos-badge { font-size: 9px !important; padding-inline: 2px; }
 }
 
+.tactics-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 20px;
+}
+.tactics-layout div:has(> .tactic-option) { flex-wrap: wrap; }
+@media (max-width: 1080px) {
+  .tactics-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.main-content details > summary { cursor: pointer; overflow-wrap: anywhere; }
+.main-content details > summary:focus-visible { outline: 2px solid var(--accent); }
+.main-content details[open] > summary { margin-bottom: 8px; }
+.main-content details > p { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }

@@ -202,6 +202,16 @@ Dans **Historique**, les distinctions nationales utilisent la moyenne des notes 
 
 Dans **Scouting**, demander un rapport commence trois semaines d’observation. La fourchette de potentiel se resserre chaque semaine. La comparaison avec le titulaire utilise les caractéristiques mesurées chez les deux joueurs. Un essai par semaine permet de tester une recrue sans modifier l’effectif ni le classement. Les recrues du vivier de 22 ans ou moins rejoignent l’académie jusqu’à leur titularisation.
 
+### Progression de carrière
+
+En draft solo, une fois les dix champions choisis, utilisez les sélecteurs de poste de votre équipe pour échanger deux affectations, puis **Valider les postes**. Les synergies professionnelles sont calculées sur les parties identifiables antérieures à la date de draft, avec un minimum de cinq observations du duo.
+
+À partir de 2027, la méta de la ligue active reprend les choix et bannissements simulés. Jusqu’à la vingtième partie du split, le calcul inclut également le split précédent. Les classements individuels de la fiche comparent les performances au même poste, avant application de la progression de carrière.
+
+Les prêts de développement envoient les remplaçants éligibles dans la réserve d’un autre club. Le salaire reste à la charge du club d’origine. La ligue de réserves utilise les remplaçants et les joueurs disponibles du vivier pour simuler un résultat hebdomadaire. Ces rencontres restent séparées des statistiques officielles. Le prêt se termine au début des playoffs.
+
+Les sauvegardes solo contenant des historiques de match homogènes utilisent le format 3. Il regroupe les noms de colonnes des duels par split. Les anciennes sauvegardes restent lisibles. Conservez une copie avant de revenir à une version du jeu qui ne prend en charge que les formats 1 et 2.
+
 ### Actualiser les sources de simulation
 
 Placez les deux CSV Oracle’s Elixir dans `data/` à la racine du projet. Les pools et les statistiques de patch utilisent les lignes renseignées jusqu’à la date de la sauvegarde. Les catalogues Riot et les drafts GRID sont enregistrés dans `backend/`.

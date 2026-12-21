@@ -5,7 +5,7 @@ import random
 
 from match_combat import Combat
 from rift import BASE, CAMPS, LANES, PITS, ROLES, Lane, Participant, sign
-from simulation import _player_performance_score
+from player_performance import _player_performance_score
 
 OBJECTIVES = {"herald": "Héraut", "drake": "Dragon", "baron": "Baron Nashor", "elder": "Dragon ancestral"}
 STRUCTURES = {"tower": "Tour", "first_tower": "Première tour", "inhibitor": "Inhibiteur",
