@@ -24,7 +24,8 @@ def add_inbox_message(msg_type: str, sender: str, subject: str, body: str, week:
     inbox = GAME_STATE.setdefault("inbox", [])
     inbox.append(msg)
     if len(inbox) > 60:
-        important = [m for m in inbox[:-60] if m.get("archived") or m["type"] == "transfer_offer"]
+        important = [m for m in inbox[:-60] if m.get("archived") or m["type"] == "transfer_offer"
+                     or (m.get("conversation") and not m.get("outcome"))]
         GAME_STATE["inbox"] = important + inbox[-60:]
     return msg
 

@@ -69,3 +69,16 @@
   .inbox-panels[data-open="false"] .inbox-reader { display: none; }
   .inbox-reader { padding: 16px; }
 }
+.club-inbox .conversation {
+  display: grid;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 10px;
+  padding: 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+.club-inbox .conversation button { text-align: left; white-space: normal; }
+.club-inbox .conversation p { margin: 0; color: var(--text-2); }

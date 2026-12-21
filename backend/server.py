@@ -1791,6 +1791,9 @@ def apply_match_result_updates(
     loser_team  = GAME_STATE["teams"].get(loser_id,  {})
     from career_development import record_rivalry, pairs
     for club, rows in ((winner_team, winner_stats), (loser_team, loser_stats)):
+        if not is_playoffs and (club["id"] == GAME_STATE.get("user_team") or _is_human_team(club["id"])):
+            from locker_room import after_game
+            after_game(club, rows, club is winner_team)
         rival = loser_team if club is winner_team else winner_team
         report = record_rivalry(club, rival, club is winner_team, rows, GAME_STATE["players"])
         if report and (club["id"] == GAME_STATE.get("user_team") or _is_human_team(club["id"])):
@@ -2775,6 +2778,9 @@ def _distribute_split_prize_money(bracket: dict):
 
 def start_playoffs():
     """Initialize playoffs bracket (6-team default, 10-team for LPL)."""
+    for msg in GAME_STATE.get("inbox", []):
+        if msg.get("conversation") and not msg.get("outcome"):
+            msg["outcome"] = "Discussion clôturée à la fin de la saison régulière."
     for player in GAME_STATE["players"].values():
         loan = player.pop("development_loan", None)
         if loan:
@@ -3274,9 +3280,9 @@ def _close_week(week):
                                    recipient=club["id"])
             if missed == 2:
                 player["moral"] = max(0, player.get("moral", 75) - 5)
-                _add_inbox_message("board", player["name"], "Temps de jeu",
-                                   "J’ai signé pour être titulaire et cela fait deux semaines que je suis remplaçant.",
-                                   recipient=club["id"])
+                if club["id"] == GAME_STATE.get("user_team") or _is_human_team(club["id"]):
+                    from locker_room import invite
+                    invite(club, player)
         observations = club.get("observations", {})
         for pid, weeks in list(observations.items()):
             prospect = GAME_STATE["erl_players"].get(pid)
@@ -5874,6 +5880,7 @@ async def advance_to_next_split(change_team: bool = False):
         previous = previous_teams.get(team_id, {})
         team = {**team_data, **previous, "wins": 0, "losses": 0, "roster": []}
         team.pop("academy_standings", None)
+        team.pop("consecutive_losses", None)
         _init_team_finances(team)
         if new_year:
             team["season_income"] = team["season_expenses"] = 0
@@ -6719,6 +6726,18 @@ def _visible_inbox():
     team_id = GAME_STATE.get("user_team")
     return [message for message in GAME_STATE.get("inbox") or []
             if not message.get("recipient") or message["recipient"] == team_id]
+
+
+@api_router.post("/inbox/{msg_id}/decision")
+async def respond_to_player(msg_id: str, choice: str):
+    from locker_room import respond
+    team = GAME_STATE["teams"].get(GAME_STATE.get("user_team"))
+    if not team:
+        raise HTTPException(409, "Choisissez votre club.")
+    message = next((msg for msg in _visible_inbox() if msg["id"] == msg_id), None)
+    result = respond(team, message, choice)
+    save_state()
+    return {"message": result}
 
 
 @api_router.get("/inbox")

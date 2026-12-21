@@ -404,6 +404,19 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
     }
   }
 
+  async function decide(message, choice) {
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await API_CLIENT.post(`/inbox/${message.id}/decision`, null, { params: { choice } });
+      setMessages(items => items.map(item => item.id === message.id ? data.message : item));
+    } catch (e) {
+      setError(e.response?.data?.detail || "La décision n’a pas pu être enregistrée.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function markAllRead() {
     setBusy(true);
     setError("");
@@ -466,6 +479,16 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
           <AnimatePresence mode="wait">
             {selected ? <MessageDetail key={selected.id} msg={selected} onBack={() => setSelectedId(null)}>
               {selected.type === "match_preview" && <TrainingSuggestions key={selected.id} message={selected} />}
+              {selected.conversation && <section className="conversation" aria-label="Décision de vestiaire">
+                <strong>Entretien de vestiaire</strong>
+                {selected.outcome || selected.choice ? <p role="status">{selected.outcome ||
+                  "Titularisation promise · vérification au prochain match"}</p> : <>
+                  <p>Décision valable jusqu’au prochain match.</p>
+                  {Object.entries(selected.choices).map(([id, label]) =>
+                    <button className="btn-secondary" type="button" disabled={busy} key={id}
+                      onClick={() => decide(selected, id)}>{label}</button>)}
+                </>}
+              </section>}
               {selected.offer_id && <p role="status">{({
                 pending: "Réponse attendue", answered: "Réponse envoyée",
                 accepted: "Offre acceptée", rejected: "Offre refusée",
