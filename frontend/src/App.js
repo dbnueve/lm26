@@ -155,7 +155,8 @@ function App() {
       const serverUserTeam = stateData.user_team || null;
       setGameState(prev => {
         const next = { ...prev };
-        if (stateData.league) next.league = stateData.league;
+        if (stateData.season) next.season = stateData.season;
+      if (stateData.league) next.league = stateData.league;
         if (stateData.phase) next.phase = stateData.phase;
         if (stateData.patch_label) next.patchLabel = stateData.season > 2026 ? stateData.patch_label + " (référence 2026)" : stateData.patch_label;
         if (serverHasState && serverUserTeam !== prev.userTeam) {
@@ -747,6 +748,14 @@ function App() {
         </div>
       )}
       <Navigation
+            onContinue={() => {
+              if (gameState.phase === "preseason") return setCurrentPage(currentPage === "negotiations" ? "dashboard" : "negotiations");
+              if (splitStatus?.is_offseason) return loadSplitStatus(gameState.userTeam);
+              const next = schedule.find(m => !m.played && [m.team1,m.team2].includes(gameState.userTeam));
+              if (next) return handlePlayMatch(next);
+              setCurrentPage("playoffs");
+            }}
+            continueLabel={gameState.phase === "preseason" ? (currentPage === "negotiations" ? "Bureau" : "Mercato") : "Continuer"}
         online={Boolean(mp2.sid && socket.connected)}
         latency={socket.latency}
         currentPage={currentPage}
@@ -760,6 +769,7 @@ function App() {
         <ErrorBoundary label="Erreur dans la page">
         {currentPage === "dashboard" && userTeamData && (
           <Dashboard
+                season={gameState.season} navigate={setCurrentPage} unread={unreadInbox}
             userTeam={userTeamData}
             schedule={schedule}
             standings={standings}

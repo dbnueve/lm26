@@ -41,3 +41,13 @@ body,.app-container {background:var(--bg);font-family:var(--body-font);font-vari
 @media(max-width:1050px){.v-links button {padding:0 5px}.workspace-club-identity,.v-links svg {display:none}.v-columns {grid-template-columns:minmax(0,1fr)}}
 @media(max-width:880px){.v-links,.workspace-topbar .workspace-club-identity {display:none}.workspace-topbar {gap:9px}}
 @media(max-width:540px){.workspace-topbar .workspace-budget,.workspace-topbar .network-quality {display:none}.v-brand{font-size:21px}.workspace-topbar .workspace-club{gap:7px}html:root{--workspace-topbar:56px}}
+
+.v-identity {display:inline-flex;align-items:center;gap:10px;font-weight:650}
+.v-face {display:grid;place-items:center;width:34px;height:34px;background:var(--surface-3);border-radius:50%;font-size:11px;overflow:hidden}
+.v-face img {height:100%;width:100%;object-fit:cover}
+.v-fixture {background:linear-gradient(90deg,#0b111be8,#1019219c,#0b111be8),url("./components/lol_map.jpg") center 48%/cover;display:grid;justify-items:center;gap:18px;padding:24px}
+.v-duel {display:flex;align-items:center;justify-content:center;gap:3vw;font-size:clamp(16px,1.6vw,24px);font-weight:750;text-align:center}
+.v-duel>div {display:grid;justify-items:center;flex:1;gap:8px;min-width:100px}
+.v-duel small {color:var(--text-2);font-style:italic}
+.v-table meter {width:40px}
+@media(max-width:620px){.v-continue {padding:6px 9px;font-size:12px}.v-duel>div {min-width:80px}.v-fixture {padding:18px 10px}}

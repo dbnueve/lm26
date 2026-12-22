@@ -115,7 +115,7 @@ function PageFinder({ navigate }) {
   </>;
 }
 
-export default function Navigation({ currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0, online, latency }) {
+export default function Navigation({ onContinue, continueLabel, currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0, online, latency }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = useRef(null);
   const drawer = useRef(null);
@@ -170,6 +170,7 @@ export default function Navigation({ currentPage, setCurrentPage, userTeam, onCh
             </div>
           </div>
         )}
+        {onContinue && <button className="btn-primary v-continue" onClick={onContinue}>{continueLabel} →</button>}
         <button type="button" className="workspace-menu-toggle" ref={menuButton}
           onClick={() => setMobileOpen(!mobileOpen)} data-testid="mobile-menu-btn"
           aria-expanded={mobileOpen} aria-controls={mobileOpen ? "workspace-mobile-nav" : undefined}
