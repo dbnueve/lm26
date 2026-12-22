@@ -10,6 +10,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
   const mp = useSession();
   const mpActive = Boolean(mp?.sid && mp?.token);
   const playerImages = React.useContext(PlayerImagesContext);
+  const [area,setArea] = useState("Tout");
   const [availablePlayers, setAvailablePlayers] = useState([]);
   const [loadingPlayers, setLoadingPlayers] = useState(true);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
@@ -418,7 +419,11 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
           Trésorerie {formatMoney(marketBudget.cash)} € · Masse salariale {formatMoney(marketBudget.payroll)} €/an · Marge après engagements {formatMoney(marketBudget.available)} €
         </p>
       )}
-      <section style={{ marginBottom: 20, padding: 14, background: "var(--surface-1)", borderRadius: "var(--radius-sm)" }}>
+      <nav className="v-tabs" aria-label="Opérations de mercato" style={{margin:"16px 0"}}>
+        {["Tout","Recruter","Vendre","Offres"].map(label => <button key={label} aria-pressed={area===label} onClick={() => setArea(label)}>
+          {label}{label==="Offres" && " ("+(pending.incoming.length+pending.outgoing.length)+")"}</button>)}
+      </nav>
+      <section hidden={area!=="Tout" && area!=="Vendre"} className="v-panel" style={{marginBottom:20,padding:18}}>
         <h3 style={{ margin: "0 0 10px" }}>Liste des transferts</h3>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
           <label style={{ display: "grid", gap: 4 }}>
@@ -460,7 +465,8 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
         </div>
       </section>
       {pendingError && <p role="alert">{pendingError}</p>}
-      {(pending.incoming.length > 0 || pending.outgoing.length > 0) && (
+      {area==="Offres" && !pending.incoming.length && !pending.outgoing.length && <p>Aucune offre en cours.</p>}
+      {(area==="Offres" || area==="Tout") && (pending.incoming.length > 0 || pending.outgoing.length > 0) && (
         <div style={{ marginBottom: 24, padding: 16, background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)" }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
             <button
@@ -540,6 +546,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
         </div>
       )}
 
+      <div hidden={area!=="Tout" && area!=="Recruter"}>
       <div style={{ marginBottom: 24, display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input aria-label="Chercher un joueur ou un club" placeholder="Joueur ou club" value={playerSearch}
           onChange={event => { setPlayerSearch(event.target.value); setVisiblePlayers(20); }} />
@@ -627,6 +634,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
           Afficher plus de joueurs ({visiblePlayers}/{filteredPlayers.length})
         </button>
       )}
+      </div>
 
       <AnimatePresence>
         {selectedPlayer && (

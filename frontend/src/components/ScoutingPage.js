@@ -217,6 +217,14 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
   }, [allPlayers, searchTerm, positionFilter, majorLeague, subLeagueFilter, sortBy, sortDir,
     watchOnly, watchlist, affordableOnly, upgradeOnly, starters, userTeam.budget, origin, replacementMode, replacements]);
 
+  const [page,setPage] = useState(0);
+  const [preview,setPreview] = useState(null);
+  useEffect(() => { setPage(0); setPreview(null); }, [searchTerm,positionFilter,majorLeague,subLeagueFilter,sortBy,sortDir,watchOnly,affordableOnly,upgradeOnly,origin,replacementMode]);
+  const pages = Math.ceil(filteredPlayers.length/10);
+  const index = Math.max(0,Math.min(page,pages-1));
+  const visible = filteredPlayers.slice(index*10,index*10+10);
+  const candidate = visible.find(p => p.id === preview) || visible[0];
+  const incumbent = starters.get(candidate?.position);
   const getPotentialColor = (potential) => {
     if (potential >= 90) return "var(--success)";
     if (potential >= 80) return "var(--amber)";
@@ -377,7 +385,20 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
         </div>
       )}
 
-      {/* Table */}
+      <div className="v-head">
+        <b>{filteredPlayers.length} joueurs</b>
+        {pages > 1 && <div className="v-row"><button className="btn-secondary" disabled={!index} onClick={() => setPage(index-1)}>←</button>
+          <span aria-live="polite">Page {index+1} / {pages}</span>
+          <button className="btn-secondary" disabled={index+1 >= pages} onClick={() => setPage(index+1)}>→</button></div>}
+      </div>
+      {candidate && <section className="v-panel">
+        <div className="v-head"><h3>{candidate.name} · {candidate.position}</h3>
+          <span>Note <b>{candidate.rating}</b></span>
+          {incumbent && <span>Face à {incumbent.name} ({incumbent.rating}) · <b style={{color:"var(--accent)"}}>{candidate.rating > incumbent.rating ? "+" : ""}{+(candidate.rating-incumbent.rating).toFixed(1)}</b></span>}
+          <span className="v-sub">{candidate.asking_price == null ? "Prix inconnu" : formatMoney(candidate.asking_price)+" €"}</span>
+          <button className="v-link" onClick={() => setDetailId(candidate.id)}>Fiche et rapport →</button>
+        </div>
+      </section>}
       <div className="card scouting-table" role="region" aria-label="Liste des joueurs à observer" tabIndex={0}>
         <div className="scouting-table-row scouting-table-heading">
           {cols.map(col => (
@@ -394,7 +415,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
           <div style={{ padding: "32px 16px", textAlign: "center", color: "var(--text-2)" }}>
             Aucun joueur trouvé
           </div>
-        ) : filteredPlayers.map(player => {
+        ) : visible.map(player => {
           const imgUrl = playerImages[player.name.toLowerCase()];
           const isIntl = player.international;
           const leagueColor = LEAGUE_COLORS[player.scouting_for] || "var(--text-2)";
@@ -403,10 +424,11 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
           return (
             <motion.div key={player.id} className="scouting-table-row scouting-table-player"
               style={{
+                background: candidate?.id === player.id ? "var(--accent-dim)" : undefined,
                 borderLeft: isIntl ? `2px solid ${leagueColor}` : "2px solid transparent"
               }}
               whileHover={{ background: "var(--surface-2)" }}
-              onClick={() => setDetailId(player.id)}
+              onClick={() => setPreview(player.id)}
             >
               <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button type="button" className="btn-secondary" disabled={watchPending}
@@ -422,7 +444,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 </span>
                 <span>
                   <button type="button" style={{ background: "none", color: "inherit", padding: 0, border: 0, fontWeight: 600 }}
-                    aria-label={`Fiche de ${player.name}`}>{player.name}{detailId === player.id ? "…" : ""}</button>
+                    onClick={() => setDetailId(player.id)} aria-label={`Fiche de ${player.name}`}>{player.name}{detailId === player.id ? "…" : ""}</button>
                   {player.replacement && <small style={{ display: "block" }}>
                     {player.replacement.games} p. · {Object.entries(player.replacement.differences)
                       .filter(([, gap]) => gap !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
