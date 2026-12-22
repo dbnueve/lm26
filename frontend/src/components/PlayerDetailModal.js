@@ -107,7 +107,7 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
                 {[
                   { label: "Kill Part.", value: player.kp != null ? player.kp + "%" : "—" },
-                  { label: "Salaire",    value: formatMoney(player.salary ?? 40000) + "/an" },
+                  { label: "Salaire",    value: player.salary == null ? "—" : formatMoney(player.salary) + "/an" },
                   { label: "Transfert",  value: formatMoney(player.transfer_value ?? 0) },
                 ].map(({ label, value }) => (
                   <div key={label} style={{ background: "var(--surface-1)", borderRadius: 4, padding: "10px 12px", textAlign: "center" }}>

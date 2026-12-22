@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { X, ArrowsClockwise } from "@phosphor-icons/react";
-import PlayerCard from "./PlayerCard";
+import SquadTable, { Identity } from "./SquadTable";
+import { ATTRIBUTE_LABELS } from "./PlayerAttributes";
 import PlayerDetailModal from "./PlayerDetailModal";
 import { API_CLIENT } from "../shared";
 
-const POSITIONS = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+
 
 const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
   const [loanError, setLoanError] = useState("");
@@ -28,6 +29,11 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
   const [detailPlayer, setDetailPlayer]     = useState(null);
 
   const players = userTeam.players || [];
+  const [picked,setPicked] = useState(null);
+  const [contracts,setContracts] = useState(false);
+  const available = players.filter(p => !p.development_loan);
+  const active = available.find(p => p.id === picked) || available.find(p => p.is_starter) || available[0];
+  const pool = Object.entries(active?.champion_pool_year_stats || {}).sort((a,b) => b[1].games-a[1].games).slice(0,3);
 
   const handleSwap = (player) => {
     if (!swapMode) {
@@ -58,7 +64,7 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
         {swapMode && (
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ fontSize: 13, color: "var(--amber)" }}>
-              Sélectionnez un joueur {selectedForSwap?.position} à swapper
+              Sélectionnez un joueur {selectedForSwap?.position} à permuter
             </span>
             <button className="btn-secondary" onClick={cancelSwap}
               style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -68,6 +74,28 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
         )}
       </div>
 
+      <div className="v-columns">
+        <section className="v-panel">
+          <div className="v-head"><h3>{userTeam.name}</h3>
+            <div className="v-tabs">{["Forme","Contrats"].map((label,i) =>
+              <button key={label} aria-pressed={contracts === !!i} onClick={() => setContracts(!!i)}>{label}</button>)}</div>
+          </div>
+          <SquadTable players={available} contracts={contracts} selected={active} onSelect={p => swapMode ? handleSwap(p) : setPicked(p.id)} onSwap={handleSwap}/>
+        </section>
+        {active && <aside className="v-panel">
+          <div className="v-head"><Identity player={active}/><button className="v-link" onClick={() => setDetailPlayer(active)}>Fiche complète →</button></div>
+          <div className="v-stack" style={{padding:18,gap:9}}>
+            {Object.entries(ATTRIBUTE_LABELS).map(([key,label]) => {
+              const value = active.attribute_profile?.attributes?.[key]?.value;
+              return <div key={key} className="v-attribute"><span>{label}</span>
+                {value != null ? <progress max={100} value={value}/> : <span/>}<b>{value ?? "—"}</b></div>;
+            })}
+          </div>
+          {pool.length>0 && <><div className="v-head"><h3>Champions · {active.champion_pool_year}</h3></div>
+            {pool.map(([name,stats]) => <div key={name} className="v-row"><b>{name}</b>
+              <span className="v-sub">{stats.games} parties · {stats.winrate ?? "—"} % · {stats.kda ?? "—"} KDA</span></div>)}</>}
+        </aside>}
+      </div>
       {userTeam.academy_standings?.length > 0 && <details className="card" style={{padding:16}}>
         <summary>Ligue des réserves · simulation hebdomadaire</summary>
         {userTeam.academy_standings.map(row => <p key={row.club}>{row.club} · {row.wins} V · {row.games-row.wins} D</p>)}
@@ -89,31 +117,7 @@ const RosterPage = ({ userTeam, onSwapPlayers, phase, refresh }) => {
               onClick={() => loan(p)}>Prêt de développement · +0,15/semaine</button>}
         </div>)}
       </section>}
-      {/* Position sections */}
-      {POSITIONS.map(pos => {
-        const posPlayers = players.filter(p => p.position === pos && !p.development_loan);
-        if (!posPlayers.length) return null;
-        return (
-          <div key={pos}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-              <span className={"pos-badge pos-" + pos}>{pos}</span>
-              <div style={{ height: 1, flex: 1, background: "var(--border)" }} />
-              <span style={{ fontSize: 12, color: "var(--text-2)" }}>{posPlayers.length} joueur{posPlayers.length > 1 ? "s" : ""}</span>
-            </div>
-            <div className="grid-2">
-              {posPlayers.map(player => (
-                <PlayerCard
-                  key={player.id}
-                  player={player}
-                  showActions={true}
-                  onSwap={handleSwap}
-                  onSelect={setDetailPlayer}
-                />
-              ))}
-            </div>
-          </div>
-        );
-      })}
+
 
       <AnimatePresence>
         {detailPlayer && (
