@@ -28,15 +28,6 @@ const NAV_GROUPS = [
   ] },
 ];
 
-function Brand() {
-  return (
-    <div className="workspace-brand" aria-label="League Manager 26">
-      <span className="workspace-monogram" aria-hidden="true">LM</span>
-      <span aria-hidden="true">League Manager <strong>26</strong></span>
-    </div>
-  );
-}
-
 function NavGroups({ currentPage, onNavigate, unread, mobile = false }) {
   return NAV_GROUPS.map(({ title, items }) => (
     <div className="workspace-nav-group" key={title}>
@@ -151,29 +142,25 @@ export default function Navigation({ currentPage, setCurrentPage, userTeam, onCh
 
   return (
     <>
-      <aside className="nav-desktop workspace-sidebar">
-        <Brand />
-        <nav className="workspace-nav" aria-label="Navigation principale">
-          <NavGroups currentPage={currentPage} onNavigate={navigate} unread={unreadInbox} />
-        </nav>
-        {onChangeSave && (
-          <button type="button" className="workspace-nav-item workspace-exit" onClick={onChangeSave}
-            aria-label="Quitter la sauvegarde">
-            <ArrowsClockwise size={18} aria-hidden="true" /> Quitter la sauvegarde
-          </button>
-        )}
-      </aside>
-
       <header className="workspace-topbar">
-        <div className="workspace-location">
-          <span>{group?.title}</span><strong>{heading}</strong>
-        </div>
+        <button className="v-brand" aria-label="LM26 • Bureau" onClick={() => navigate("dashboard")}>LM<b>26</b></button>
+        <nav className="v-links" aria-label="Navigation principale">
+          {["dashboard","roster","scouting"].map(id => {
+            const { icon: Icon, label } = NAV_GROUPS.flatMap(g => g.items).find(p => p.id === id);
+            return <button key={id} data-testid={"nav-"+id} aria-current={currentPage === id ? "page" : undefined}
+              onClick={() => navigate(id)}><Icon size={18}/>{id === "dashboard" ? "Bureau" : label}</button>;
+          })}
+        </nav>
+        <span className="sr-only">{heading}</span>
         {userTeam && (
           <div className="workspace-club">
             {online && <span className="network-quality" title="Temps aller-retour du serveur multijoueur">
               {latency == null ? "En ligne" : latency + " ms"}
             </span>}
             <PageFinder navigate={navigate} />
+            <button className="v-mail" aria-label={"Boîte mail, " + unreadInbox + " non lus"} onClick={() => navigate("inbox")}>
+              <Envelope size={20}/>{unreadInbox > 0 && <b>{unreadInbox}</b>}
+            </button>
             <div className="workspace-budget">
               <span>Budget</span><strong>{formatMoney(userTeam.budget)}</strong>
             </div>
@@ -195,7 +182,7 @@ export default function Navigation({ currentPage, setCurrentPage, userTeam, onCh
         <>
           <button type="button" className="workspace-scrim" tabIndex={-1}
             onClick={() => setMobileOpen(false)} aria-label="Fermer le menu" />
-          <nav id="workspace-mobile-nav" ref={drawer} className="workspace-mobile-nav" aria-label="Menu mobile">
+          <nav id="workspace-mobile-nav" ref={drawer} className="workspace-mobile-nav" aria-label="Toutes les pages">
             <NavGroups currentPage={currentPage} onNavigate={navigate} unread={unreadInbox} mobile />
             {onChangeSave && (
               <button type="button" className="workspace-nav-item workspace-exit" onClick={() => {

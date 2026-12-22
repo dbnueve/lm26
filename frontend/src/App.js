@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "@/App.css";
 import "@/Workspace.css";
+import "@/V3.css";
 import axios from "axios";
 import { AnimatePresence } from "framer-motion";
 import { API, API_CLIENT, PlayerImagesContext, TeamLogosContext, TeamModalContext, withTimeout, useSession } from "./shared";

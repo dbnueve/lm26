@@ -300,8 +300,7 @@ button:is(.btn-primary, .btn-secondary, .btn-ghost) > svg { display: inline-bloc
   .dashboard-overview > :last-child { grid-column: 1 / -1; }
 }
 
-@media (max-width: 860px) {
-  :root { --workspace-sidebar: 0px; --workspace-topbar: 54px; --workspace-gutter: 16px; }
+@media (min-width: 0px) {
   .workspace-sidebar { display: none; }
   .workspace-menu-toggle {
     display: grid;
