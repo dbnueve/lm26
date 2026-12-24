@@ -69,8 +69,10 @@ export default function MatchReview({ details, blue, team }) {
     : "Revoir le dernier siège et les décisions après les combats.";
   const contests = details.phases?.at(-1)?.contests ?? [];
   return <section style={{ padding: 18, background: "var(--surface-1)", borderRadius: 12, marginBottom: 16 }}>
-    <h3>Rapport d’après-match · {team}</h3>
-    <p>Chances de victoire estimées selon l’écart d’or seul · Référence Oracle’s Elixir 2025</p>
+    <div className="v-head"><h3>Rapport d’après-match · {team}</h3>
+      {changes.length>0 && <span className="chip chip-accent">Plus forte variation · {changes[0].from}–{changes[0].minute} min</span>}
+    </div>
+    <p className="v-sub" style={{marginBlock:12}}>Chances de victoire estimées selon l’écart d’or seul · Référence Oracle’s Elixir 2025</p>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
       {points.map(p => <div key={p.minute} style={{ flex: "1 0 110px" }}>
         <strong>{p.minute} min · {Math.round(p.chance)} %</strong>

@@ -196,6 +196,7 @@ const MatchTimeline = ({
     return Math.max(duration, 20) * 60;
   }, [events, duration]);
 
+  const [feedFilter,setFeedFilter] = useState("all");
   const [matchSec, setMatchSec] = useState(0);
   const [vision, setVision] = useState(0);
   const frame = economyFrames?.findLast(row => row[0] <= matchSec);
@@ -252,6 +253,9 @@ const MatchTimeline = ({
     () => sortedEvents.filter(e => parseSec(e.time) <= matchSec),
     [sortedEvents, matchSec]
   );
+  const feedEvents = visibleEvents.filter(e => feedFilter==="all" ||
+    (feedFilter==="kills" ? KILL_TYPES.has(e.type) :
+      ["tower","first_tower","inhibitor","nexus","baron","herald","drake","elder"].includes(e.type)));
   const liveScore = useMemo(() => getLivePlayerScores(visibleEvents), [visibleEvents]);
   const leftDeaths = useMemo(() => leftStats.map((player, index) => playerDeathWindows(sortedEvents, leftNum, player, index)), [leftStats, sortedEvents, leftNum]);
   const rightDeaths = useMemo(() => rightStats.map((player, index) => playerDeathWindows(sortedEvents, rightNum, player, index)), [rightStats, sortedEvents, rightNum]);
@@ -419,7 +423,12 @@ const MatchTimeline = ({
         </section>}
 
         <section className="broadcast-panel broadcast-events">
-          <h3>Temps forts</h3>
+          <h3 className="v-head">Temps forts
+              <select aria-label="Filtrer les temps forts" value={feedFilter} style={{padding:3,fontSize:12}}
+                onChange={e => setFeedFilter(e.target.value)}>
+                <option value="all">Tous</option><option value="kills">Éliminations</option><option value="objectives">Objectifs</option>
+              </select>
+            </h3>
           {turningPoints.length > 0 && <div className="broadcast-turns" aria-label="Plus grands écarts d’or associés à un temps fort">
             {turningPoints.map(({ event, swing }) => (
               <button type="button" key={event.time} onClick={() => seek(parseSec(event.time))}
@@ -431,15 +440,15 @@ const MatchTimeline = ({
             ))}
           </div>}
           <div className="broadcast-feed" ref={feedRef} tabIndex={0} aria-label="Événements de la partie">
-            {visibleEvents.length === 0 && <p>En attente du premier événement</p>}
+            {feedEvents.length === 0 && <p>Aucun événement pour le moment</p>}
             <AnimatePresence initial={false}>
-              {visibleEvents.map((item, index) => (
+              {feedEvents.map((item, index) => (
                 <TimelineEventRow
                   key={`${item.type}-${item.time}-${index}`}
                   item={item}
                   tc={tc}
                   tn={tn}
-                  drakeIndex={item.type === "drake" ? visibleEvents.slice(0, index).filter(event => event.type === "drake").length : null}
+                  drakeIndex={item.type === "drake" ? feedEvents.slice(0, index).filter(event => event.type === "drake").length : null}
                 />
               ))}
             </AnimatePresence>

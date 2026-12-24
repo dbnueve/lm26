@@ -20,6 +20,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
   const [draftState, setDraftState] = useState(null);
   const [selectedChampion, setSelectedChampion] = useState(null);
   const [selectedPosition, setSelectedPosition] = useState(null);
+  const [search,setSearch] = useState("");
   const [posFilter, setPosFilter] = useState("ALL");
   const champions = draftState?.champions_by_position ?? initialChampions;
   const ddVersion = draftState?.dd_version ?? mpDraftState?.dd_version ?? _ddVersion;
@@ -240,10 +241,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allChampionsDeduped, champions, posFilter]);
 
-  // Limit DOM nodes in "ALL" mode to avoid rendering 200+ items at once
-  const GRID_LIMIT = 120;
-  const visibleChampions = posFilter === "ALL" ? filteredChampions.slice(0, GRID_LIMIT) : filteredChampions;
-  const hiddenCount = filteredChampions.length - visibleChampions.length;
+  const simplify = value => value.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const visibleChampions = filteredChampions.filter(c => simplify(c.name).includes(simplify(search)));
 
   return createPortal(
     <motion.div
@@ -265,7 +264,9 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
               </span>
               {userSide && <span> · Côté {userSide === "blue" ? "bleu" : "rouge"}</span>}
             </div>
-            {patchLabel && <div className="draft-grid-context">Patch {patchLabel}</div>}
+            <progress max={20} aria-label="Progression de la draft" style={{width:"100%",accentColor:"var(--accent)",height:7}}
+                value={normalizedDraftState?.phase==="complete" ? 20 : normalizedDraftState?.step ?? 0}/>
+              {patchLabel && <div className="draft-grid-context">Patch {patchLabel}</div>}
           </div>
           <div className="draft-fullscreen-actions">
             {!onMpAction && draftState?.phase === "complete" && (
@@ -362,6 +363,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
           {/* Champion Grid */}
           <div className="draft-fullscreen-choices">
             <div style={{ marginBottom: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <input type="search" aria-label="Rechercher un champion" placeholder="Champion…" value={search}
+                onChange={e => setSearch(e.target.value)} style={{width:138,padding:"5px 9px"}}/>
               {["ALL"].concat(Object.keys(champions)).map(pos => (
                 <button
                   key={pos}
@@ -499,7 +502,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                       alt={champ.name}
                       loading="lazy"
                       onError={e => { e.currentTarget.style.display = "none"; e.currentTarget.nextSibling.style.display = "block"; }}
-                      style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 2, display: "block", margin: "0 auto 2px" }}
+                      style={{ width: "min(64px, 100%)", aspectRatio: "1", objectFit: "cover", borderRadius: 7, display: "block", margin: "0 auto 2px" }}
                     />
                     <Shield size={18} style={{ marginBottom: 2, color: tierColor(champ.tier), display: "none" }} />
                     <div style={{ fontSize: 10, fontWeight: 600, lineHeight: 1.2 }}>{champ.name}</div>
@@ -530,11 +533,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                 );
               })}
             </div>
-            {hiddenCount > 0 && (
-              <div style={{ textAlign: "center", padding: "6px 0", fontSize: 11, color: "var(--text-2)" }}>
-                +{hiddenCount} champions — utilisez un filtre par position pour les afficher
-              </div>
-            )}
+          {!visibleChampions.length && <p role="status">Aucun champion avec ces filtres.</p>}
           </div>
 
           {/* Enemy Team */}
