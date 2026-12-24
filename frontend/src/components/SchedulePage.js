@@ -2,13 +2,15 @@ import React, { useState } from "react";
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import TeamLogo from "./TeamLogo";
 
-const SchedulePage = ({ schedule, teams, userTeam, onSimulateSeason }) => {
+const SchedulePage = ({ onPlay, schedule, teams, userTeam, onSimulateSeason }) => {
   const getTeamAbbr = (teamId) => teams.find(t => t.id === teamId)?.abbr || teamId;
   const [simulating, setSimulating] = useState(false);
 
   const userMatches = schedule.filter(m => m.team1 === userTeam.id || m.team2 === userTeam.id);
   const hasUnplayed = userMatches.some(m => !m.played);
-  const groupedByWeek = userMatches.reduce((acc, match) => {
+  const [scope,setScope] = useState("Club");
+  const next = userMatches.find(m => !m.played);
+  const groupedByWeek = (scope==="Club" ? userMatches : schedule).reduce((acc, match) => {
     if (!acc[match.week]) acc[match.week] = [];
     acc[match.week].push(match);
     return acc;
@@ -39,6 +41,10 @@ const SchedulePage = ({ schedule, teams, userTeam, onSimulateSeason }) => {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="v-head">
+          <div className="v-tabs">{["Club","Ligue"].map(s => <button key={s} aria-pressed={scope===s} onClick={() => setScope(s)}>{s}</button>)}</div>
+          {next && onPlay && <button className="btn-primary" disabled={simulating} onClick={() => onPlay(next)}>Jouer · Semaine {next.week} →</button>}
+        </div>
         {Object.entries(groupedByWeek).map(([week, matches]) => {
           const weekPlayed = matches.every(m => m.played);
           return (
@@ -53,7 +59,7 @@ const SchedulePage = ({ schedule, teams, userTeam, onSimulateSeason }) => {
                 <span className="text-label">Semaine {week}</span>
                 {weekPlayed
                   ? <span style={{ fontSize: 11, color: "var(--success)", fontWeight: 600 }}>Terminée</span>
-                  : <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>En cours</span>
+                  : <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>{String(next?.week)===week ? "En cours" : "À venir"}</span>
                 }
               </div>
 

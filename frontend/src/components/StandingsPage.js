@@ -3,7 +3,7 @@ import { AnimatePresence } from "framer-motion";
 import TeamLogo from "./TeamLogo";
 import TeamDetailModal from "./TeamDetailModal";
 
-const StandingsPage = ({ standings, userTeam }) => {
+const StandingsPage = ({ schedule=[], standings, userTeam }) => {
   const [selectedTeam, setSelectedTeam] = useState(null);
 
   return (
@@ -16,68 +16,21 @@ const StandingsPage = ({ standings, userTeam }) => {
         </div>
       </div>
 
-      <div className="standings-table">
-        {/* Header */}
-        <div className="standings-header">
-          <span>#</span>
-          <span>Équipe</span>
-          <span style={{ textAlign: "center" }}>V</span>
-          <span style={{ textAlign: "center" }}>D</span>
-          <span style={{ textAlign: "center" }}>Win %</span>
-          <span style={{ textAlign: "center" }}>Elo</span>
-        </div>
-
-        {standings.map((team, index) => {
-          const isUser = team.id === userTeam.id;
-          const isTop  = team.qualified;
-          return (
-            <div
-              key={team.id}
-              className={"standings-row " + (isUser ? "my-team " : "") + (isTop ? "qualified" : "")}
-              data-testid={"standing-" + team.id}
-              onClick={() => setSelectedTeam(team)}
-              style={{ cursor: "pointer" }}
-            >
-              {/* Rank */}
-              <span className="font-stats" style={{
-                fontWeight: 700, fontSize: 15,
-                color: index < 3 ? "var(--amber)" : isUser ? "var(--accent)" : "var(--text-2)",
-              }}>
-                {index + 1}
-              </span>
-
-              {/* Team */}
-              <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <TeamLogo teamId={team.id} abbr={team.abbr} size={24} />
-                <span style={{ fontWeight: isUser ? 700 : 400, fontSize: 13 }}>{team.name}</span>
-                {isTop && (
-                  <span className="chip chip-success" style={{ fontSize: 10 }}>PLAYOFFS</span>
-                )}
-              </span>
-
-              {/* W */}
-              <span className="font-stats" style={{ textAlign: "center", fontWeight: 600, color: "var(--success)", fontSize: 13 }}>
-                {team.wins}
-              </span>
-
-              {/* L */}
-              <span className="font-stats" style={{ textAlign: "center", fontWeight: 600, color: "var(--danger)", fontSize: 13 }}>
-                {team.losses}
-              </span>
-
-              {/* Win rate */}
-              <span className="font-stats" style={{ textAlign: "center", fontSize: 13 }}>
-                {team.win_rate}%
-              </span>
-
-              {/* Elo */}
-              <span className="font-stats" style={{ textAlign: "center", fontWeight: 600, color: "var(--accent)", fontSize: 13 }}>
-                {team.elo}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      <div className="v-panel v-scroll"><table className="v-table">
+        <thead><tr>{["#","Équipe","V","D","Victoires","Elo","5 dernières séries","Phase finale"].map(label =>
+          <th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{standings.map((t,i) => {
+          const recent = schedule.filter(m => m.played && m.winner && [m.team1,m.team2].includes(t.id)).slice(-5);
+          return <tr key={t.id} data-testid={"standing-"+t.id} aria-selected={t.id===userTeam.id}
+            style={{cursor:"pointer"}} onClick={() => setSelectedTeam(t)}>
+            <td>{i+1}</td><td><button className="v-identity"><TeamLogo noClick teamId={t.id} abbr={t.abbr} size={26}/>{t.name}</button></td>
+            <td style={{color:"var(--success)"}}>{t.wins}</td><td>{t.losses}</td>
+            <td>{t.wins+t.losses ? t.win_rate+"%" : "—"}</td><td>{t.elo}</td>
+            <td>{recent.length ? recent.map((m,j) => <span key={j} className={"chip "+(m.winner===t.id?"chip-success":"chip-muted")}>{m.winner===t.id?"V":"D"}</span>) : "—"}</td>
+            <td>{t.qualified ? <span className="chip chip-accent">Top playoffs</span> : "—"}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>
 
       <AnimatePresence>
         {selectedTeam && <TeamDetailModal team={selectedTeam} onClose={() => setSelectedTeam(null)} />}

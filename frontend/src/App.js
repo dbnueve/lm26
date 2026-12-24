@@ -815,7 +815,7 @@ function App() {
         )}
 
         {currentPage === "schedule" && userTeamData && (
-          <SchedulePage
+          <SchedulePage onPlay={gameState.phase==="regular" ? handlePlayMatch : null}
             schedule={schedule}
             teams={teams}
             userTeam={userTeamData}
@@ -824,14 +824,14 @@ function App() {
         )}
 
         {currentPage === "standings" && userTeamData && (
-          <StandingsPage
+          <StandingsPage schedule={schedule}
             standings={standings}
             userTeam={userTeamData}
           />
         )}
 
         {currentPage === "playoffs" && userTeamData && (
-          <PlayoffsPage
+          <PlayoffsPage standings={standings}
             sharedBracket={mp2.sid ? playoffBracket : null}
             key={playoffsRefreshKey}
             userTeam={userTeamData}

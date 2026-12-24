@@ -5,7 +5,7 @@ import { API_CLIENT } from "../shared";
 import TeamLogo from "./TeamLogo";
 
 // Playoffs Page — LEC Stage 2: 6-team double elimination, all Bo5
-const PlayoffsPage = ({ sharedBracket, userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onSimulateSeason, league = "LEC" }) => {
+const PlayoffsPage = ({ standings=[], sharedBracket, userTeam, onPlayPlayoffMatch, showToast, onSplitEnd, onSimulateSeason, league = "LEC" }) => {
   const [localBracket, setPlayoffsData] = useState(null);
   const playoffsData = sharedBracket || localBracket;
   const [loading, setLoading] = useState(true);
@@ -69,7 +69,7 @@ const PlayoffsPage = ({ sharedBracket, userTeam, onPlayPlayoffMatch, showToast, 
           <Trophy size={32} style={{ marginRight: 12, color: "var(--amber)" }} />
           Playoffs {league}
         </h2>
-        <div className="card" style={{ textAlign: "center", padding: 60 }}>
+        <div className="card" style={{ textAlign: "center", padding: "clamp(14px,3vw,34px)" }}>
           <Trophy size={64} style={{ color: "var(--text-2)", marginBottom: 24 }} />
           <h3 className="font-heading" style={{ marginBottom: 16 }}>
             {playoffsData?.message || "Les playoffs n'ont pas encore commencé"}
@@ -78,6 +78,13 @@ const PlayoffsPage = ({ sharedBracket, userTeam, onPlayPlayoffMatch, showToast, 
             Terminez la saison régulière pour accéder aux playoffs.<br />
             Les {qualCount} meilleures équipes seront qualifiées.
           </p>
+          {standings.length>0 && <section style={{maxWidth:650,margin:"0 auto 20px"}} className="v-panel">
+            <div className="v-head"><h3>Projection provisoire</h3><span className="v-sub">Selon le classement actuel</span></div>
+            {standings.slice(0,qualCount).map((t,i) => <div key={t.id} className="v-row">
+              <span className="v-identity">{i+1}<TeamLogo teamId={t.id} abbr={t.abbr} size={22}/>{t.name}</span>
+              <span>{t.wins} V · {t.losses} D</span>
+            </div>)}
+          </section>}
           <button className="btn-secondary" onClick={handleSimSeason} disabled={simSeason}
             style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <ArrowsClockwise size={16} />

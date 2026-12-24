@@ -1070,9 +1070,9 @@ const InternationalModal = ({ userTeam, champions = {}, onComplete }) => {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 3,
                 color: tourneyColor, textTransform: "uppercase", marginBottom: 1 }}>
-                Compétition internationale
+                Compétition internationale · {intl.completed ? "Terminée" : pendingCount+" série(s) en attente"}
               </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 10 }}>
                 <h2 className="font-heading" style={{ fontSize: 20, margin: 0, color: C.text }}>
                   {intl.name}
                 </h2>
