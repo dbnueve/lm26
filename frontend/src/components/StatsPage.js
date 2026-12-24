@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { ChartLine } from "@phosphor-icons/react";
 import { API_CLIENT } from "../shared";
+import { AttributeComparison, ATTRIBUTE_LABELS } from "./PlayerAttributes";
 import MatchupStats from "./MatchupStats";
 import ChampionProfile from "./ChampionProfile";
 
@@ -386,19 +387,67 @@ const ChampionStats = () => {
   );
 };
 
-export default function StatsPage() {
-  const [view, setView] = useState("champions");
-  return (
-    <>
-      <nav className="matchup-view-nav" aria-label="Vues statistiques">
-        <button type="button" aria-pressed={view === "champions"}
-          className={view === "champions" ? "btn-primary" : "btn-secondary"}
-          onClick={() => setView("champions")}>Champions</button>
-        <button type="button" aria-pressed={view === "matchups"}
-          className={view === "matchups" ? "btn-primary" : "btn-secondary"}
-          onClick={() => setView("matchups")}>Matchups</button>
+function Compare({standings, userTeam}) {
+  const [club, setClub] = useState(userTeam.id);
+  const [role, setRole] = useState("TOP");
+  const [other, setOther] = useState(null);
+  const [error,setError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setError(false);
+    setOther(null);
+    API_CLIENT.get("/teams/"+club).then(({data}) => {
+      if (live) setOther(data);
+    }).catch(() => { if (live) setError(true); });
+    return () => { live=false; };
+  },[club]);
+  const starter = userTeam.players.find(p => p.position===role && p.is_starter);
+  const player = other?.players?.find(p => p.position===role && p.is_starter && p.id!==starter?.id)
+    || other?.players?.find(p => p.position===role && p.id!==starter?.id);
+  return <section className="v-panel">
+    <div className="v-head"><h3>Comparer avec mon titulaire</h3>
+      <select aria-label="Poste" value={role} onChange={e => setRole(e.target.value)}>
+        {["TOP","JUNGLE","MID","ADC","SUPPORT"].map(r => <option key={r}>{r}</option>)}
+      </select>
+      <select aria-label="Club à comparer" value={club} onChange={e => setClub(e.target.value)}>
+        {standings.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+    </div>
+    {player && starter ? <div className="v-columns" style={{padding:18}}>
+      <div className="v-scroll"><table className="v-table">
+        <thead><tr><th>Attribut</th><th>{starter.name}</th><th>{player.name}</th></tr></thead>
+        <tbody>{Object.entries(ATTRIBUTE_LABELS).map(([key,label]) =>
+          <tr key={key}><td>{label}</td>{[starter,player].map(p => <td key={p.id}>{p.attribute_profile?.attributes?.[key]?.value ?? "—"}</td>)}</tr>)}
+          <tr><th>Note globale</th><td>{starter.rating}</td><td>{player.rating}</td></tr></tbody>
+      </table></div>
+      <AttributeComparison player={player} starter={starter}/>
+    </div> : <p className="v-row">{error ? "Club indisponible" : !other ? "Chargement…" : "Pas de duel disponible à ce poste. Choisis un autre club ou poste."}</p>}
+  </section>;
+}
+
+export default function StatsPage({standings=[], userTeam, schedule=[]}) {
+  const [view,setView] = useState("champions");
+  return <div className="v-stack">
+    <div className="v-head"><h1 className="v-title">Statistiques</h1>
+      <nav className="v-tabs" aria-label="Vues statistiques">
+        {Object.entries({champions:"Champions",matchups:"Matchups",clubs:"Équipes",compare:"Joueurs"}).map(([key,label]) =>
+          <button key={key} aria-pressed={view===key} onClick={() => setView(key)}>{label}</button>)}
       </nav>
-      {view === "champions" ? <ChampionStats /> : <MatchupStats />}
-    </>
-  );
+    </div>
+    {view==="champions" && <ChampionStats/>}
+    {view==="matchups" && <MatchupStats/>}
+    {view==="compare" && userTeam && <Compare standings={standings} userTeam={userTeam}/>}
+    {view==="clubs" && <section className="v-panel">
+      <div className="v-head"><h3>Saison régulière</h3><span className="v-sub">Sauvegarde · séries terminées</span></div>
+      <div className="v-scroll"><table className="v-table"><thead><tr>
+        <th>Club</th><th>Séries</th><th>Victoires</th><th>Manches gagnées</th><th>Manches perdues</th><th>Diff.</th>
+      </tr></thead><tbody>{standings.map(t => {
+        const games = schedule.filter(m => m.played && [m.team1,m.team2].includes(t.id));
+        const score = own => games.reduce((sum,m) => sum+Number((m.team1===t.id)===own ? m.score1 : m.score2),0);
+        const known = games.length && games.every(m => m.score1!=null && m.score2!=null);
+        return <tr key={t.id}><td>{t.name}</td><td>{games.length}</td><td>{games.filter(m => m.winner===t.id).length}</td>
+          <td>{known ? score(true) : "—"}</td><td>{known ? score(false) : "—"}</td><td>{known ? score(true)-score(false) : "—"}</td></tr>;
+      })}</tbody></table></div>
+    </section>}
+  </div>;
 }

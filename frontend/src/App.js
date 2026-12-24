@@ -856,7 +856,7 @@ function App() {
           />
         )}
 
-        {currentPage === "stats" && <StatsPage />}
+        {currentPage === "stats" && <StatsPage standings={standings} userTeam={userTeamData} schedule={schedule} />}
 
         {currentPage === "history" && <HistoryPage userTeam={userTeamData} showToast={showToast} />}
 
