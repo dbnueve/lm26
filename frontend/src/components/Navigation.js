@@ -50,13 +50,23 @@ function NavGroups({ currentPage, onNavigate, unread, mobile = false }) {
 
 const normalize = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-function PageFinder({ navigate }) {
+function PageFinder({ navigate, teams, userTeam, champions, onProfile }) {
   const dialog = useRef(null);
   const input = useRef(null);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const matches = NAV_GROUPS.flatMap(group => group.items.map(item => ({ ...item, group: group.title })))
     .filter(item => normalize(item.label + " " + item.group).includes(normalize(query.trim())));
+  if (query.trim()) {
+    const pool = [...new Set(Object.values(champions || {}).flat().map(c => typeof c==="string"?c:c?.name).filter(Boolean))];
+    const entities = [
+      ...(userTeam.players || []).map(p => ({label:p.name, group:"Effectif", icon:Users, player:p})),
+      ...(teams || []).map(t => ({label:t.name+" · "+t.abbr, group:"Club", icon:Trophy, team:t})),
+      ...pool.map(name => ({label:name,group:"Champion",icon:Sword,champion:{name}})),
+    ];
+    matches.push(...entities.filter(e => normalize(e.label).includes(normalize(query.trim()))).slice(0,12)
+      .map((item,i) => ({...item,id:"profile-"+i})));
+  }
   function open() {
     setQuery("");
     setIndex(0);
@@ -79,7 +89,8 @@ function PageFinder({ navigate }) {
   }, [index, query]);
   function pick(id) {
     dialog.current.close();
-    navigate(id);
+    if (id.startsWith("profile-")) onProfile(matches.find(m => m.id===id));
+    else navigate(id);
   }
   return <>
     <button className="page-finder-trigger" type="button" aria-label="Rechercher une page" onClick={open}>
@@ -88,7 +99,7 @@ function PageFinder({ navigate }) {
     <dialog ref={dialog} className="page-finder" aria-label="Accès rapide">
       <div>
         <MagnifyingGlass size={18}/>
-        <input ref={input} placeholder="Rechercher une page" role="combobox" aria-label="Page"
+        <input ref={input} placeholder="Page, effectif, club ou champion" role="combobox" aria-label="Page"
           aria-expanded="true" aria-controls="page-options" aria-activedescendant={matches[index] && "page-" + matches[index].id}
           value={query} onChange={e => { setQuery(e.target.value); setIndex(0); }}
           onKeyDown={e => {
@@ -110,12 +121,12 @@ function PageFinder({ navigate }) {
             <Icon size={18}/>{label}<small>{group}</small>
           </li>)}
       </ul>
-      {!matches.length && <p role="status">Aucune page trouvée.</p>}
+      {!matches.length && <p role="status">Aucun résultat.</p>}
     </dialog>
   </>;
 }
 
-export default function Navigation({ onContinue, continueLabel, currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0, online, latency }) {
+export default function Navigation({ teams, champions, onProfile, onContinue, continueLabel, currentPage, setCurrentPage, userTeam, onChangeSave, unreadInbox = 0, online, latency }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = useRef(null);
   const drawer = useRef(null);
@@ -148,7 +159,7 @@ export default function Navigation({ onContinue, continueLabel, currentPage, set
           {["dashboard","roster","scouting"].map(id => {
             const { icon: Icon, label } = NAV_GROUPS.flatMap(g => g.items).find(p => p.id === id);
             return <button key={id} data-testid={"nav-"+id} aria-current={currentPage === id ? "page" : undefined}
-              onClick={() => navigate(id)}><Icon size={18}/>{id === "dashboard" ? "Bureau" : label}</button>;
+              onClick={() => navigate(id)}><Icon size={18}/>{label}</button>;
           })}
         </nav>
         <span className="sr-only">{heading}</span>
@@ -157,12 +168,12 @@ export default function Navigation({ onContinue, continueLabel, currentPage, set
             {online && <span className="network-quality" title="Temps aller-retour du serveur multijoueur">
               {latency == null ? "En ligne" : latency + " ms"}
             </span>}
-            <PageFinder navigate={navigate} />
+            <PageFinder navigate={navigate} userTeam={userTeam} teams={teams} champions={champions} onProfile={onProfile}/>
             <button className="v-mail" aria-label={"Boîte mail, " + unreadInbox + " non lus"} onClick={() => navigate("inbox")}>
               <Envelope size={20}/>{unreadInbox > 0 && <b>{unreadInbox}</b>}
             </button>
             <div className="workspace-budget">
-              <span>Budget</span><strong>{formatMoney(userTeam.budget)}</strong>
+              <span>Budget</span><strong>{formatMoney(userTeam.budget)} €</strong>
             </div>
             <div className="workspace-club-identity">
               <TeamLogo teamId={userTeam.id} abbr={userTeam.abbr} size={27} />

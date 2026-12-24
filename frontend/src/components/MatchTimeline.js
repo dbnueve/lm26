@@ -423,12 +423,12 @@ const MatchTimeline = ({
         </section>}
 
         <section className="broadcast-panel broadcast-events">
-          <h3 className="v-head">Temps forts
+          <div className="v-head" style={{paddingRight:8}}><h3>Temps forts</h3>
               <select aria-label="Filtrer les temps forts" value={feedFilter} style={{padding:3,fontSize:12}}
                 onChange={e => setFeedFilter(e.target.value)}>
                 <option value="all">Tous</option><option value="kills">Éliminations</option><option value="objectives">Objectifs</option>
               </select>
-            </h3>
+            </div>
           {turningPoints.length > 0 && <div className="broadcast-turns" aria-label="Plus grands écarts d’or associés à un temps fort">
             {turningPoints.map(({ event, swing }) => (
               <button type="button" key={event.time} onClick={() => seek(parseSec(event.time))}

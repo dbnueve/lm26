@@ -70,7 +70,7 @@ const Dashboard = ({ season, navigate, unread, userTeam, schedule, standings, sp
   const next = nextRegularMatch || nextPlayoffMatch;
   const opponent = m => m.team1 === userTeam.id ? m.team2 : m.team1;
   const team = id => standings.find(t => t.id === id) || {id, abbr:id};
-  const upcoming = schedule.filter(m => !m.played && [m.team1,m.team2].includes(userTeam.id)).slice(0,3);
+  const upcoming = schedule.filter(m => !m.played && [m.team1,m.team2].includes(userTeam.id)).slice(1,4);
   const pre = phase === "preseason";
   const tired = starters.filter(p => p.fatigue >= 60);
   return (<div className="v-stack">
@@ -93,22 +93,25 @@ const Dashboard = ({ season, navigate, unread, userTeam, schedule, standings, sp
               onClick={() => nextRegularMatch ? onPlayMatch(next) : onPlayPlayoffMatch(next)}>{playMatchLabel || "Jouer le match"} →</button> :
             <button className="btn-secondary" onClick={() => navigate("playoffs")}>Voir les playoffs</button>}
         </section>
-        <section className="v-panel"><div className="v-head"><h3>Titulaires</h3><button className="v-link" onClick={() => navigate("roster")}>Effectif →</button></div>
+        <section className="v-panel"><div className="v-head"><h3>Composition titulaire</h3><button className="v-link" onClick={() => navigate("roster")}>Effectif →</button></div>
           <SquadTable players={starters} onSelect={setDetailPlayer}/>
           <p className="v-row v-sub">Note moyenne {avgRating} · KDA {avgKda} · Moral {avgMoral}</p>
         </section>
       </div>
       <aside className="v-stack">
-        <section className="v-panel"><div className="v-head"><h3>À suivre</h3></div>
+        <section className="v-panel"><div className="v-head"><h3>À surveiller</h3></div>
           {[[ "inbox", unread ? unread+" message(s) non lu(s)" : "Boîte mail à jour"],
+            ["scouting","Suivre la relève"],
             ["training",tired.length ? "Fatigue élevée · "+tired.map(p=>p.name).join(", ") : "Programme de la semaine"],
             pre ? ["negotiations","Examiner les offres"] : ["tactics","Ajuster les tactiques"]].map(([page,label]) =>
               <button key={page} className="v-row" style={{width:"100%",textAlign:"left"}} onClick={() => navigate(page)}>{label}<b className="v-link">→</b></button>)}
         </section>
-        <section className="v-panel"><div className="v-head"><h3>Calendrier</h3><button className="v-link" onClick={() => navigate("schedule")}>Tout voir →</button></div>
+        <section className="v-panel"><div className="v-head"><h3>{nextRegularMatch ? "Après "+(team(opponent(nextRegularMatch)).name || opponent(nextRegularMatch)) : "Calendrier"}</h3><button className="v-link" onClick={() => navigate("schedule")}>Tout voir →</button></div>
           {upcoming.map((m,i) => <div className="v-row" key={m.id || i}><span className="v-identity"><TeamLogo teamId={opponent(m)} abbr={team(opponent(m)).abbr} size={26}/>{team(opponent(m)).name || opponent(m)}</span><span className="v-sub">Sem. {m.week}</span></div>)}
-          {!upcoming.length && <p className="v-row v-sub">Aucune rencontre régulière prévue.</p>}
+          {!upcoming.length && <p className="v-row v-sub">Aucune autre rencontre prévue.</p>}
         </section>
+        <section className="v-panel"><div className="v-head"><h3>État du groupe</h3><b className="v-link">{avgRating} / 100</b></div>
+          <div className="v-row"><span>Moral · {avgMoral}</span><span>Fatigue · {starters.length ? Math.round(starters.reduce((sum,p)=>sum+p.fatigue,0)/starters.length)+"%" : "—"}</span></div></section>
         <button className="v-panel" onClick={() => navigate("standings")}><span className="v-row"><b>Classement · {teamStanding?.rank ? "#"+teamStanding.rank : "—"}</b>{userTeam.wins} V · {userTeam.losses} D →</span></button>
       </aside>
     </div>

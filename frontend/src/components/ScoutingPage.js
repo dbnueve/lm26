@@ -225,6 +225,18 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
   const visible = filteredPlayers.slice(index*10,index*10+10);
   const candidate = visible.find(p => p.id === preview) || visible[0];
   const incumbent = starters.get(candidate?.position);
+  const [detail,setDetail] = useState(null);
+  const candidateId = candidate?.id;
+  useEffect(() => {
+    if (!candidateId) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      API_CLIENT.get("/scouting/all", {params:{player_id:candidateId},signal:controller.signal})
+        .then(({data}) => { if (!controller.signal.aborted) setDetail(data[0]); })
+        .catch(() => { if (!controller.signal.aborted) setDetail(null); });
+    },180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  },[candidateId]);
   const getPotentialColor = (potential) => {
     if (potential >= 90) return "var(--success)";
     if (potential >= 80) return "var(--amber)";
@@ -266,11 +278,20 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
           <p style={{ color: "var(--text-2)", fontSize: 13 }}>
             {allPlayers.length} joueurs disponibles · Les joueurs internationaux coûtent 2× plus cher
           </p>
-          <label>
-            <input type="checkbox" checked={watchOnly} onChange={event => setWatchOnly(event.target.checked)} />
-            Joueurs suivis
-          </label>
-          {watchError && <p role="alert">{watchError}</p>}
+
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: "var(--surface-1)", borderRadius: "var(--radius-sm)", fontSize: 12 }}>
+          <Globe size={14} style={{ color: "var(--text-2)" }} />
+          <span style={{ color: "var(--text-2)" }}>Ligue active :</span>
+          <span style={{ fontWeight: 700, color: LEAGUE_COLORS[activeLeague] || "var(--accent)" }}>{activeLeague}</span>
+        </div>
+      </div>
+
+
+      <div className="v-columns">
+        <div className="v-stack">
+          <div className="v-panel" style={{padding:14}}>
+            <details style={{marginBottom:12}}><summary>Filtres avancés · Régions et budget</summary>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
             <label><input type="checkbox" checked={affordableOnly}
               onChange={event => setAffordableOnly(event.target.checked)} /> Dans mon budget</label>
@@ -283,14 +304,6 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
               </select>
             </label>
           </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: "var(--surface-1)", borderRadius: "var(--radius-sm)", fontSize: 12 }}>
-          <Globe size={14} style={{ color: "var(--text-2)" }} />
-          <span style={{ color: "var(--text-2)" }}>Ligue active :</span>
-          <span style={{ fontWeight: 700, color: LEAGUE_COLORS[activeLeague] || "var(--accent)" }}>{activeLeague}</span>
-        </div>
-      </div>
-
       {/* Major league tabs */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16, borderBottom: "1px solid var(--border)", paddingBottom: 12 }}>
         <button
@@ -323,8 +336,12 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
           );
         })}
       </div>
-
-      {/* Filters row */}
+            </details>
+          <label>
+            <input type="checkbox" checked={watchOnly} onChange={event => setWatchOnly(event.target.checked)} />
+            Joueurs suivis
+          </label>
+          {watchError && <p role="alert">{watchError}</p>}
       <div style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <input
           type="text"
@@ -385,29 +402,17 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
         </div>
       )}
 
-      <div className="v-head">
-        <b>{filteredPlayers.length} joueurs</b>
-        {pages > 1 && <div className="v-row"><button className="btn-secondary" disabled={!index} onClick={() => setPage(index-1)}>←</button>
-          <span aria-live="polite">Page {index+1} / {pages}</span>
-          <button className="btn-secondary" disabled={index+1 >= pages} onClick={() => setPage(index+1)}>→</button></div>}
       </div>
-      {candidate && <section className="v-panel">
-        <div className="v-head"><h3>{candidate.name} · {candidate.position}</h3>
-          <span>Note <b>{candidate.rating}</b></span>
-          {incumbent && <span>Face à {incumbent.name} ({incumbent.rating}) · <b style={{color:"var(--accent)"}}>{candidate.rating > incumbent.rating ? "+" : ""}{+(candidate.rating-incumbent.rating).toFixed(1)}</b></span>}
-          <span className="v-sub">{candidate.asking_price == null ? "Prix inconnu" : formatMoney(candidate.asking_price)+" €"}</span>
-          <button className="v-link" onClick={() => setDetailId(candidate.id)}>Fiche et rapport →</button>
-        </div>
-      </section>}
+
       <div className="card scouting-table" role="region" aria-label="Liste des joueurs à observer" tabIndex={0}>
         <div className="scouting-table-row scouting-table-heading">
           {cols.map(col => (
-            <span key={col.label}
+            <button type="button" disabled={!col.sortable} key={col.label}
               onClick={col.sortable ? () => handleSort(col.key) : undefined}
               style={{ cursor: col.sortable ? "pointer" : "default", userSelect: "none", display: "flex", alignItems: "center" }}
             >
               {col.label}<SortIcon col={col} />
-            </span>
+            </button>
           ))}
         </div>
 
@@ -428,7 +433,7 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                 borderLeft: isIntl ? `2px solid ${leagueColor}` : "2px solid transparent"
               }}
               whileHover={{ background: "var(--surface-2)" }}
-              onClick={() => setPreview(player.id)}
+              onClick={() => setPreview(player.id)} onFocus={() => setPreview(player.id)}
             >
               <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button type="button" className="btn-secondary" disabled={watchPending}
@@ -436,12 +441,9 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
                   onClick={event => { event.stopPropagation(); toggleWatch(player); }}>
                   <Star size={15} weight={watchlist.includes(player.id) ? "fill" : "regular"} />
                 </button>
-                <span style={{ width: 32, height: 32, borderRadius: "50%", overflow: "hidden", flexShrink: 0, background: "var(--surface-1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700 }}>
-                  {imgUrl
-                    ? <img loading="lazy" src={imgUrl} alt={player.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.currentTarget.style.display="none"; }} />
-                    : player.name.substring(0, 2).toUpperCase()
-                  }
-                </span>
+                  <span className="v-face">{player.name.slice(0,2).toUpperCase()}
+                    {imgUrl && <img loading="lazy" alt="" src={imgUrl} onError={e => {e.currentTarget.hidden=true;}}/>}
+                  </span>
                 <span>
                   <button type="button" style={{ background: "none", color: "inherit", padding: 0, border: 0, fontWeight: 600 }}
                     onClick={() => setDetailId(player.id)} aria-label={`Fiche de ${player.name}`}>{player.name}{detailId === player.id ? "…" : ""}</button>
@@ -479,7 +481,41 @@ const ScoutingPage = ({ userTeam, onSignPlayer, onReportCreated, focusedProspect
           );
         })}
       </div>
-
+      <div className="v-head">
+        <b>{filteredPlayers.length} joueurs</b>
+        {pages > 1 && <div className="v-row"><button className="btn-secondary" aria-label="Page précédente" disabled={!index} onClick={() => setPage(index-1)}>←</button>
+          <span aria-live="polite">Page {index+1} / {pages}</span>
+          <button className="btn-secondary" aria-label="Page suivante" disabled={index+1 >= pages} onClick={() => setPage(index+1)}>→</button></div>}
+      </div>
+      </div>
+      {candidate && <aside className="v-panel v-prospect">
+        <div className="v-head">
+          <div><span className={"pos-badge pos-"+candidate.position}>{candidate.position}</span>
+            <h3 style={{fontSize:24}}>{candidate.name}</h3><span className="v-sub">{candidate.current_team} · {candidate.league}</span></div>
+          <strong style={{fontSize:32,color:"var(--accent)"}}>{candidate.rating}<small className="v-sub"> / 100</small></strong>
+        </div>
+        <div style={{padding:18}}>
+          <h3>{incumbent ? "Face à "+incumbent.name+" · "+incumbent.rating : "Poste vacant"}</h3>
+          {detail?.id===candidate.id && incumbent && <>
+            <AttributeComparison player={detail} starter={incumbent}/>
+            {Object.entries(ATTRIBUTE_LABELS).map(([key,label]) => {
+              const own = incumbent.attribute_profile?.attributes?.[key]?.value;
+              const value = detail.attribute_profile?.attributes?.[key]?.value;
+              if (value==null || own==null) return null;
+              return <div key={key} className="v-row" style={{marginTop:8,fontSize:13}}>
+                <b style={{color:"var(--accent)"}}>{value}</b>{label}<b style={{color:"var(--amber)"}}>{own}</b>
+              </div>;
+            })}
+          </>}
+        </div>
+        <div className="v-row">Indemnité <b>{candidate.asking_price==null?"—":formatMoney(candidate.asking_price)+" €"}</b></div>
+        <div className="v-stack" style={{padding:18}}>
+          <button className="btn-primary" disabled={watchPending} onClick={() => toggleWatch(candidate)}>
+            {watchlist.includes(candidate.id)?"Ne plus suivre":"Suivre ce joueur"}</button>
+          <button className="btn-secondary" onClick={() => setDetailId(candidate.id)}>Fiche et rapport →</button>
+        </div>
+      </aside>}
+      </div>
       <AnimatePresence>
         {selectedPlayer && (() => {
           const sp = selectedPlayer;

@@ -65,3 +65,45 @@ body,.app-container {background:var(--bg);font-family:var(--body-font);font-vari
 .v-tactics-map button[aria-pressed=true] {background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 12px #d2fc5538}
 .tactics-layout > div:first-child > div:first-child {flex-wrap:wrap}
 .training-page .training-session {border-radius:13px;background:var(--surface-1)}
+
+.v-face {border-radius:8px;width:40px;height:40px}
+.v-brand {font-weight:1000;font-size:29px;letter-spacing:-2px}
+.v-brand b {font-weight:inherit}
+.v-duel {width:100%;display:grid;grid-template-columns:1fr auto 1fr}
+.v-duel small {font-size:clamp(18px,3vw,40px);font-weight:950;color:white}
+.v-duel>div {font-size:clamp(14px,1.5vw,22px)}
+.v-fixture {background-image:linear-gradient(100deg,#1d293bef,#08121ce0,#06406ae6),url("./components/lol_map.jpg")}
+.v-fixture>.chip {justify-self:start}
+.v-table :is(td,th) {padding:10px 12px}
+.v-table meter {width:46px}
+.v-table td>b {font-size:18px}
+.v-table .v-identity {font-size:14px}
+.v-table td .v-sub {font-size:11px}
+.v-prospect {position:sticky;top:calc(var(--workspace-topbar) + 10px)}
+.v-prospect .v-head {background:linear-gradient(125deg,#1a2536,transparent)}
+.main-content select {max-width:100%}
+.main-content .font-heading:is(h1,h2) {font-size:clamp(24px,2.4vw,34px)!important;letter-spacing:-.04em!important}
+.team-picker .career-entrance-header h1 {letter-spacing:-.055em;font-style:italic}
+.team-picker .team-card,.career-saves .career-slot {background-color:var(--surface-1);border-radius:13px}
+@media(max-width:1100px){.workspace-topbar .workspace-club-identity,.v-links svg {display:none}.workspace-topbar{gap:10px}}
+@media(max-width:1050px){.v-prospect{position:static}.v-table :is(td,th){padding:9px}}
+@media(max-width:540px){.workspace-topbar .v-brand{font-size:22px}.v-duel>div{min-width:0}.workspace-topbar{gap:6px}.v-continue{white-space:nowrap}.v-columns>.v-panel{min-width:0}}
+
+.v-face {position:relative;flex-shrink:0}
+.v-face img {position:absolute;inset:0;background:var(--surface-3)}
+.v-face img[hidden] {display:none}
+.v-squad meter::-webkit-meter-bar {background:#323e50;border:0;height:5px}
+.v-squad meter::-webkit-meter-optimum-value {background:var(--success)}
+.v-squad td:nth-child(5) meter::-webkit-meter-optimum-value {background:#98b2ff}
+.v-attribute progress::-webkit-progress-bar {background:#323e50;border-radius:4px}
+.v-attribute progress::-webkit-progress-value {background:var(--accent);border-radius:4px}
+.v-squad .v-table th:first-child {border-top-left-radius:12px}
+.v-squad .v-table button {font-family:var(--body-font)}
+@media(max-width:620px){
+  .v-squad .v-table td:first-child,.v-squad .v-table th:first-child {position:sticky;left:0;z-index:1;background:var(--surface-1);border-right:1px solid var(--border)}
+  .v-squad .v-face {display:none}
+  .v-squad .v-table :is(td,th){padding:9px 7px}
+  .v-squad meter {display:none}
+  .v-squad .v-table tr[aria-selected=true] td:first-child {box-shadow:inset 3px 0 var(--accent)}
+  .v-squad .v-identity {font-size:13px}
+}

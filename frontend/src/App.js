@@ -10,6 +10,8 @@ import { useMp2Socket } from "./hooks/useMp2Socket";
 
 import TeamLogo from "./components/TeamLogo";
 import TeamPicker from "./components/TeamPicker";
+import PlayerDetailModal from "./components/PlayerDetailModal";
+import ChampionProfile from "./components/ChampionProfile";
 import Navigation from "./components/Navigation";
 import Dashboard from "./components/Dashboard";
 import RosterPage from "./components/RosterPage";
@@ -49,6 +51,7 @@ function App() {
   const [champions, setChampions] = useState({});
   const [playerImages, setPlayerImages] = useState({});
   const [teamLogos, setTeamLogos] = useState({});
+  const [quickProfile,setQuickProfile] = useState(null);
   const [globalTeamModal, setGlobalTeamModal] = useState(null); // {id, abbr}
   const openTeam = React.useCallback((teamId, abbr) => setGlobalTeamModal({ id: teamId, abbr }), []);
   const [currentPage, setCurrentPage] = useState(() => window.location.hash === "#inbox" ? "inbox" : "dashboard");
@@ -747,7 +750,8 @@ function App() {
           <button type="button" className="btn-secondary" onClick={socket.retry}>Réessayer</button>
         </div>
       )}
-      <Navigation
+      <Navigation teams={teams} champions={champions}
+            onProfile={item => item.team ? openTeam(item.team.id,item.team.abbr) : setQuickProfile(item)}
             onContinue={() => {
               if (gameState.phase === "preseason") return setCurrentPage(currentPage === "negotiations" ? "dashboard" : "negotiations");
               if (splitStatus?.is_offseason) return loadSplitStatus(gameState.userTeam);
@@ -1002,7 +1006,9 @@ function App() {
       </AnimatePresence>
       {/* Global team detail modal — triggered by any TeamLogo click */}
       <AnimatePresence>
-        {globalTeamModal && (
+        {quickProfile?.player && <PlayerDetailModal player={quickProfile.player} onClose={() => setQuickProfile(null)}/>}
+          {quickProfile?.champion && <ChampionProfile champion={quickProfile.champion} split="current" initialSource="save" onClose={() => setQuickProfile(null)}/>}
+          {globalTeamModal && (
           <TeamDetailModal team={globalTeamModal} onClose={() => setGlobalTeamModal(null)} />
         )}
       </AnimatePresence>

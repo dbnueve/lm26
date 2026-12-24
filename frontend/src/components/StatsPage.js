@@ -388,7 +388,7 @@ const ChampionStats = () => {
 };
 
 function Compare({standings, userTeam}) {
-  const [club, setClub] = useState(userTeam.id);
+  const [club, setClub] = useState(standings.find(t => t.id!==userTeam.id)?.id || userTeam.id);
   const [role, setRole] = useState("TOP");
   const [other, setOther] = useState(null);
   const [error,setError] = useState(false);
