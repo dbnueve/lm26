@@ -615,7 +615,7 @@ const HistoryPage = ({ userTeam, showToast }) => {
           color: "var(--text-1)",
         }}>
           <ChartLine size={28} weight="fill" style={{ color: ACCENT_WIN }} />
-          Historique &amp; Statistiques
+          Historique du club
         </h2>
         <p style={{
           margin: "4px 0 0 40px",
@@ -663,7 +663,7 @@ const HistoryPage = ({ userTeam, showToast }) => {
       <div role="tablist" style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
         <TabButton id="elo"        active={activeTab === "elo"}        onClick={() => setActiveTab("elo")}        icon={ChartLine} label="Évolution ELO" />
         <TabButton id="splits"     active={activeTab === "splits"}     onClick={() => setActiveTab("splits")}     icon={Calendar}  label="Stats par Split" />
-        <TabButton id="headtohead" active={activeTab === "headtohead"} onClick={() => setActiveTab("headtohead")} icon={Sword}    label="Head-to-Head" />
+        <TabButton id="headtohead" active={activeTab === "headtohead"} onClick={() => setActiveTab("headtohead")} icon={Sword}    label="Duels" />
       </div>
 
       {/* ─── Panel ELO ─────────────────────────────────────────── */}
@@ -694,7 +694,18 @@ const HistoryPage = ({ userTeam, showToast }) => {
                 : `${eloChartData.length} split${eloChartData.length > 1 ? "s" : ""}`}
             </span>
           </div>
-          <EloChart data={eloChartData} />
+          {eloChartData.length>1 ? <EloChart data={eloChartData} /> :
+            <p className="v-sub">La courbe apparaîtra dès que deux relevés Elo seront disponibles.</p>}
+          {eloMatchLog.length>0 && <div className="v-scroll">
+            <table className="v-table"><caption style={{textAlign:"left",marginBlock:12}}>Dix derniers matchs · du plus récent au plus ancien</caption>
+              <thead><tr>{["Split","Semaine","Adversaire","Résultat","Elo","Variation"].map(s => <th key={s}>{s}</th>)}</tr></thead>
+              <tbody>{eloMatchLog.slice(-10).reverse().map((m,i) => <tr key={i}>
+                <td>{m.split_label}</td><td>{m.is_playoffs?"Playoffs":m.week}</td><td>{m.opponent_abbr}</td>
+                <td style={{color:m.won?"var(--success)":"var(--danger)"}}>{m.won?"Victoire":"Défaite"}</td>
+                <td>{m.elo_after}</td><td>{m.delta>0?"+":""}{m.delta}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
         </motion.section>
       )}
 

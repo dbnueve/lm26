@@ -432,9 +432,11 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
 
   const normalize = value => String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   const term = normalize(query.trim());
+  const pending = m => !m.archived && ((m.conversation && !m.choice && !m.outcome) || (m.offer_id && m.offer_status==="pending"));
   const filtered = messages.filter(message =>
     Boolean(message.archived) === (view === "archive") &&
     (view !== "unread" || !message.read) &&
+    (view !== "pending" || pending(message)) &&
     (category === "all" || categoryOf(message) === category) &&
     (!term || normalize(`${message.subject} ${message.sender} ${message.body}`).includes(term))
   );
@@ -452,8 +454,8 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
       <div className="inbox-panels" data-open={Boolean(selected)}>
         <div className="inbox-list-panel">
           <div className="inbox-filters">
-            <div className="inbox-tabs" role="group" aria-label="Dossiers">
-              {[["all", "Reçus"], ["unread", `Non lus (${unread})`], ["archive", "Archives"]].map(([id, label]) => (
+            <div className="inbox-tabs" style={{display:"flex",flexWrap:"wrap"}} role="group" aria-label="Dossiers">
+              {[["all", "Reçus"], ["unread", `Non lus (${unread})`], ["pending", "À traiter ("+messages.filter(pending).length+")"], ["archive", "Archives"]].map(([id, label]) => (
                 <button type="button" key={id} aria-pressed={view === id}
                   onClick={() => { setView(id); setSelectedId(null); }}>{label}</button>
               ))}
@@ -527,4 +529,3 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
 };
 
 export default InboxPage;
-

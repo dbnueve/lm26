@@ -277,12 +277,12 @@ export default function FinancesPage({ userTeam, showToast }) {
   ];
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: 900, margin: "0 auto" }}>
+    <div style={{ padding: 0, maxWidth: 1220, margin: "0 auto" }}>
       {/* En-tête */}
       <div style={{ marginBottom: 24 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
           <CurrencyDollar size={22} weight="bold" style={{ color: "var(--accent)" }} />
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: "var(--text-1)" }}>Finances</h2>
+          <h2 className="v-title">Finances</h2>
         </div>
         <div style={{ fontSize: 13, color: "var(--text-3)" }}>
           {userTeam?.name || "—"} · Split en cours
@@ -290,9 +290,17 @@ export default function FinancesPage({ userTeam, showToast }) {
       </div>
 
       <RunwayAlert runwayWeeks={data.runway_weeks} />
+      {Number.isFinite(weeklyNet) && Number.isFinite(data.budget) && <section className="v-panel">
+        <div className="v-head"><h3>Projection de trésorerie</h3><span className="v-sub">À solde hebdomadaire constant, hors opérations exceptionnelles</span></div>
+        <div className="v-row">{[0,1,2,4].map(week => {
+          const balance = data.budget + weeklyNet*week;
+          return <div key={week}><p className="v-sub">{week ? "S+"+week : "Aujourd’hui"}</p>
+            <b style={{color:balance<0?"var(--danger)":"var(--success)",fontSize:20}}>{fmt(balance)}</b></div>;
+        })}</div>
+      </section>}
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: 4, margin: "20px 0 24px", borderBottom: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", flexWrap:"wrap", gap: 4, margin: "20px 0 24px", borderBottom: "1px solid var(--border)" }}>
         {tabs.map(t => (
           <button
             key={t.id}
