@@ -269,7 +269,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
   const tabs = [
     { id: "strategy", label: "Stratégie" },
     { id: "lanes",    label: "Lanes" },
-    { id: "matchprep", label: "Match Prep" },
+    { id: "matchprep", label: "Avant-match" },
   ];
 
   if (loading) return (
@@ -280,18 +280,18 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
 
   const renderStrategy = () => (
     <div>
-      <Section icon={Sword} title="Strong Side">
+      <Section icon={Sword} title="Zone prioritaire">
         <div style={{ display: "flex", gap: 8 }}>
-          {[{ id: "top", label: "Top Side" }, { id: "mid", label: "Mid Focus" }, { id: "bot", label: "Bot Side" }].map(o => (
+          {[{ id: "top", label: "Haut" }, { id: "mid", label: "Milieu" }, { id: "bot", label: "Bas" }].map(o => (
             <OptionCard key={o.id} label={o.label} selected={tactics?.strong_side === o.id}
               onClick={() => update({ strong_side: o.id })} />
           ))}
         </div>
       </Section>
 
-      <Section icon={Lightning} title="Game Timing">
+      <Section icon={Lightning} title="Pic de puissance">
         <div style={{ display: "flex", gap: 8 }}>
-          {[{ id: "early", label: "Early Game" }, { id: "mid", label: "Mid Game" }, { id: "late", label: "Late Game" }].map(o => (
+          {[{ id: "early", label: "Début" }, { id: "mid", label: "Milieu" }, { id: "late", label: "Fin" }].map(o => (
             <OptionCard key={o.id} label={o.label} selected={tactics?.game_timing === o.id}
               onClick={() => update({ game_timing: o.id })} />
           ))}
@@ -310,7 +310,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
           </div>
         </Section>
       ))}
-      <Section icon={TreeStructure} title="Jungle Style">
+      <Section icon={TreeStructure} title="Style du jungler">
         <div style={{ display: "flex", gap: 8 }}>
           {[{ id: "ganker", label: "Ganker" }, { id: "invader", label: "Invader" }, { id: "farmer", label: "Farmer" }, { id: "enabler", label: "Enabler" }].map(o => (
             <OptionCard key={o.id} label={o.label} selected={tactics?.jungle_style === o.id}
@@ -418,7 +418,7 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
   };
 
   return (
-    <div className="tactics-layout">
+    <><h1 className="v-title" style={{marginBottom:18}}>Tactiques</h1><div className="tactics-layout">
       {/* Left panel */}
       <div style={{ minWidth: 0 }}>
         {/* Tab bar */}
@@ -448,10 +448,19 @@ const TacticsPage = ({ userTeam, players: allPlayers, teams, nextMatch }) => {
       </div>
 
       {/* Right panel — coherence */}
-      <div style={{ position: "sticky", top: 0, alignSelf: "start" }}>
+      <div style={{ position: "sticky", top: "calc(var(--workspace-topbar) + 10px)", alignSelf: "start" }}>
+        {activeTab === "strategy" && <section className="v-panel" style={{padding:14,marginBottom:14}}>
+          <h3>Zone prioritaire</h3>
+          <div className="v-tactics-map">
+            {["top","mid","bot"].map((id,i) => <button key={id} disabled={saving}
+              aria-pressed={tactics?.strong_side===id} onClick={() => update({strong_side:id})}
+              style={{top:[18,50,82][i]+"%",left:[18,50,82][i]+"%"}}>{id.toUpperCase()}</button>)}
+          </div>
+          <p className="v-sub">Premier dragon · {tactics?.dragon==="contest" ? "Contester" : tactics?.dragon==="trade" ? "Échanger contre une tour" : "Selon la priorité"}</p>
+        </section>}
         <CoherencePanel coherence={coherence} players={starters} />
       </div>
-    </div>
+    </div></>
   );
 };
 

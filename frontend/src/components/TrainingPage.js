@@ -186,6 +186,7 @@ export default function TrainingPage({ userTeam }) {
       });
       setProgram(data);
       setSessions(data.sessions);
+      setRepeat(data.repeat);
       setNotice("Programme enregistré.");
     } catch (error) {
       const detail = error.response?.data?.detail;
@@ -197,6 +198,8 @@ export default function TrainingPage({ userTeam }) {
 
   if (!program) return <p role={error ? "alert" : "status"}>{error || "Chargement de l’entraînement…"}</p>;
 
+  const total = field => sessions.reduce((sum,s) => sum + (program.activities[s.activity]?.[field] ?? 0),0);
+  const dirty = sessions !== program.sessions || repeat !== program.repeat;
   const loadingWeek = week != null && week !== program.week;
   const cost = sessions.reduce((sum, session) => sum + Math.floor((program.activities[session.activity]?.cost || 0) * lineupCount / 5), 0);
   return (
@@ -214,6 +217,16 @@ export default function TrainingPage({ userTeam }) {
         </label>
       </header>
 
+      <section className="v-panel" aria-label="Bilan prévisionnel">
+        <div className="v-head">
+          <h3>{sessions.filter(s => s.activity==="scrims").length} scrim(s)</h3>
+          <span>Fatigue <b>{signed(total("fatigue"))}</b></span>
+          <span>Moral <b>{signed(total("moral"))}</b></span>
+          <span>Coût <b>{formatMoney(cost)} €</b></span>
+          <span className="chip chip-accent" role="status">{program.locked ? "Verrouillé" : dirty ? "Modifications à enregistrer" : program.configured ? "Enregistré" : "Suggestion"}</span>
+        </div>
+        <p className="v-sub v-row">Cumul théorique avant les limites individuelles et les éventuels remplacements de séances.</p>
+      </section>
       <p className="training-explainer">
         Les séances s’enchaînent avant le premier match officiel de l’équipe. Les champions choisis en scrim gagnent un bonus de draft au poste travaillé, plafonné à +1 après quatre séances.
       </p>

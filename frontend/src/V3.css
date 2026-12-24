@@ -59,3 +59,9 @@ body,.app-container {background:var(--bg);font-family:var(--body-font);font-vari
 .modal-overlay .analysis-profile .champion-profile-hero {background-color:var(--surface-2);border-bottom:2px solid var(--accent-border)}
 .analysis-profile :is(h1,h2,h3) {font-family:var(--body-font);letter-spacing:-.03em}
 .analysis-profile table {font-variant-numeric:tabular-nums}
+
+.v-tactics-map {position:relative;max-width:290px;aspect-ratio:1;margin:12px auto;border-radius:10px;background:linear-gradient(#080e1744,#080e1744),url("./components/lol_map.jpg") center/cover}
+.v-tactics-map button {position:absolute;transform:translate(-50%,-50%);background:var(--bg);color:white;border:1px solid var(--border-strong);border-radius:16px;padding:5px 10px;cursor:pointer;font-size:12px;font-weight:bold}
+.v-tactics-map button[aria-pressed=true] {background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 12px #d2fc5538}
+.tactics-layout > div:first-child > div:first-child {flex-wrap:wrap}
+.training-page .training-session {border-radius:13px;background:var(--surface-1)}
