@@ -333,7 +333,10 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
               className="card career-slot" data-filled={s.exists}
             >
               <div>
+              <div className="v-head">
                 <h2 className="career-slot-title">Sauvegarde {s.slot}</h2>
+                {s.season && <span className="chip chip-accent">{s.season} · Split {s.split}</span>}
+              </div>
                 {s.damaged ? <p role="alert">Fichier endommagé</p> : s.exists ? (
                   <>
                     <div style={{ marginBottom: 8 }}>
@@ -341,10 +344,11 @@ const SaveSelectionPage = ({ onLoad, onNew, onEnterSession }) => {
                     </div>
                     <div style={{ color: "var(--text-1)", fontWeight: 600, marginBottom: 4 }}>{s.team_name}</div>
                     <div style={{ color: "var(--text-2)", fontSize: 13 }}>
-                      Semaine {s.week} · {phaseLabel(s.phase)}
+                    {s.week > 0 && "Semaine "+s.week+" · "}{phaseLabel(s.phase)}
                     </div>
                     <div style={{ color: "var(--amber)", fontSize: 13, marginTop: 4 }}>
                       {s.wins}V – {s.losses}D
+                  {Number.isFinite(s.budget) && <span className="v-sub"> · {s.budget.toLocaleString("fr-FR")} €</span>}
                     </div>
                     {s.league && (
                       <div style={{

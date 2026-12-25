@@ -70,6 +70,7 @@ from finances import (
     record_transfer,
     process_weekly_finances as _process_weekly_finances,
     award_prize_money as _award_prize_money,
+    allocate_yearly_budget,
     get_finances_summary as _get_finances_summary,
     init_team_finances as _init_team_finances,
 )
@@ -1201,7 +1202,7 @@ def _refresh_player_ratings(force=False):
     if not GAME_STATE.get("initialized"):
         return
     season = GAME_STATE.get("season", 2026)
-    marker = [5, BASELINE_2026, season, GAME_STATE.get("current_split")]
+    marker = [6, BASELINE_2026, season, GAME_STATE.get("current_split")]
     if season > 2026:
         marker += [GAME_STATE.get("total_games_played"),
                    sum(len(match.get("games") or ()) for _, match in international_series(GAME_STATE))]
@@ -1218,6 +1219,11 @@ def _refresh_player_ratings(force=False):
         profile = simulated_profile_for(simulated, player, club)
         previous = player.get("attribute_profile") or {}
         if not profile and season > 2026 and previous.get("as_of") is None and "rating_reference" in previous:
+            # Old simulated seasons may survive into January without their match rows.
+            # Do not keep a score computed with the obsolete fixed pool threshold.
+            attrs = previous.get("attributes") or {}
+            if "distinct_per_ten" not in attrs.get("versatility", {}):
+                attrs.pop("versatility", None)
             continue
         baseline = None if player.get("is_newgen") else attribute_profile({"team": club, **player}, BASELINE_2026)
         if profile:
@@ -1971,6 +1977,8 @@ async def list_saves():
                     "losses": team.get("losses", 0),
                     "week": data.get("current_week", 1),
                     "split": data.get("current_split", 1),
+                    "season": data.get("season"),
+                    "budget": team.get("budget"),
                     "phase": data.get("phase", "regular"),
                     "league": data.get("league", "LEC"),
                 })
@@ -2758,22 +2766,18 @@ def _match_loser(match: dict) -> str:
     return match["team2"] if match["winner"] == match["team1"] else match["team1"]
 
 def _distribute_split_prize_money(bracket: dict):
-    """Attribue le prize money à l'équipe du joueur selon son classement final."""
-    user_id = GAME_STATE.get("user_team")
-    if not user_id:
+    """Pay each club once. Regular-season seed breaks same-round eliminations."""
+    if not bracket.get("champion") or bracket.get("prizes_paid"):
         return
-    qualified = bracket.get("qualified_teams", [])
-    # Détermine le rank du joueur dans les qualifiés (1 = champion)
-    champion = bracket.get("champion")
-    if user_id == champion:
-        rank = 1
-    elif user_id in qualified:
-        rank = qualified.index(user_id) + 1
-    else:
-        # Equipe non qualifiée — classement régulier
-        teams_sorted = ranked_teams(GAME_STATE)
-        rank = next((i + 1 for i, t in enumerate(teams_sorted) if t["id"] == user_id), 10)
-    _award_prize_money(user_id, rank)
+    order = [bracket["champion"]]
+    seeds = [team["id"] for team in ranked_teams(GAME_STATE)]
+    for stage in ("grand_final", "lb_final", "lb_sf", "lb_r3", "lb_r2", "lb_r1"):
+        eliminated = {_match_loser(m) for m in bracket["matches"] if m["round"] == stage and m.get("winner")}
+        order.extend(tid for tid in seeds if tid in eliminated and tid not in order)
+    order.extend(tid for tid in seeds if tid not in order)
+    for rank, tid in enumerate(order, 1):
+        _award_prize_money(tid, rank)
+    bracket["prizes_paid"] = True
 
 
 def start_playoffs():
@@ -5884,6 +5888,8 @@ async def advance_to_next_split(change_team: bool = False):
         _init_team_finances(team)
         if new_year:
             team["season_income"] = team["season_expenses"] = 0
+            if previous:
+                allocate_yearly_budget(team, team_data, new_season)
         GAME_STATE["teams"][team_id] = team
 
         roster = [previous_players[pid] for pid in previous.get("roster", []) if pid in previous_players]

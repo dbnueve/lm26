@@ -2,7 +2,7 @@
 import uuid
 from app_state import GAME_STATE
 from season_rules import weeks
-from transfer_market import requested_salary
+from transfer_market import annual_salary, requested_salary
 
 # ── Prize money par classement (fin de split) ─────────────────────────────────
 # Calibré sur la LEC réelle (~200K total prize pool par split)
@@ -42,6 +42,20 @@ def init_team_finances(team: dict):
     if "financial_ledger" not in team:
         team["financial_ledger"] = []
     team.pop("sponsor", None)
+
+
+def allocate_yearly_budget(team, reference, season):
+    """Game rule: fund five reference salaries, without topping up beyond opening cash."""
+    if team.get("allocation_year") == season:
+        return
+    init_team_finances(team)
+    room = max(0, reference["budget"] - team["budget"])
+    grant = min(room, 5 * annual_salary(reference["rating"]))
+    team.update(allocation_year=season, annual_allocation=grant)
+    if grant:
+        team["budget"] += grant
+        team["season_income"] += grant
+        _add_ledger(team, "income", f"Dotation de la direction · {season}", grant)
 
 
 def record_transfer(team: dict, player_name: str, amount: int):
@@ -205,6 +219,7 @@ def get_finances_summary(team_id: str) -> dict:
 
     return {
         "budget": budget,
+        "annual_allocation": team.get("annual_allocation", 0),
         "season_income": team.get("season_income", 0),
         "season_expenses": team.get("season_expenses", 0),
         "season_net": team.get("season_income", 0) - team.get("season_expenses", 0),

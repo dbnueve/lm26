@@ -74,7 +74,8 @@ export default function MatchReview({ details, blue, team }) {
     </div>
     <p className="v-sub" style={{marginBlock:12}}>Chances de victoire estimées selon l’écart d’or seul · Référence Oracle’s Elixir 2025</p>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-      {points.map(p => <div key={p.minute} style={{ flex: "1 0 110px" }}>
+      {points.map(p => <div key={p.minute} style={{ flex: "1 0 110px", background:"var(--surface-2)",padding:12,borderRadius:10,
+        borderBottom:"2px solid "+(p.gap>=0?"var(--success)":"var(--danger)") }}>
         <strong>{p.minute} min · {Math.round(p.chance)} %</strong>
         <div style={{ height: 6, background: "var(--border)", margin: "8px 0" }}>
           <div style={{ width: p.chance + "%", height: "100%", background: "var(--accent, #65baff)" }} />

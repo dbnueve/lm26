@@ -6,7 +6,7 @@ export const ATTRIBUTE_LABELS = { combat: "Combat", farm: "Farm et économie", l
 const descriptions = { combat: "Participation aux éliminations et part des dégâts rapportée à la part d’or", farm: "Sbires et monstres par minute",
   lane: "Écarts d’or, d’expérience et de farm à 10 et 15 minutes selon disponibilité", vision: "Balises ou score de vision par minute",
   aggression: "Éliminations et participation au premier sang", survival: "Fréquence des morts",
-  consistency: "Variation des performances d’une partie à l’autre", versatility: "Diversité des champions effectivement joués au poste" };
+  consistency: "Variation des performances d’une partie à l’autre", versatility: "Diversité des champions sur dix parties, comparée au même poste" };
 
 export function AttributeComparison({ player, starter }) {
   const rows = Object.entries(ATTRIBUTE_LABELS).map(([key, label]) => ({
@@ -50,6 +50,7 @@ export function AttributeComparison({ player, starter }) {
 
 export default function PlayerAttributes({ player }) {
   const profile = player.attribute_profile;
+  const pool = profile?.attributes?.versatility;
 
   return <section>
     <h3>Caractéristiques sur 100</h3>
@@ -81,6 +82,12 @@ export default function PlayerAttributes({ player }) {
           </div>;
         })}
       </dl>
+    {pool?.distinct_per_ten != null && <p className="v-sub">
+      Polyvalence · Sur dix parties tirées parmi {pool.games}, on attend en moyenne
+      {" "}<strong>{pool.distinct_per_ten.toLocaleString("fr-FR")}</strong> champions différents,
+      contre {pool.role_average.toLocaleString("fr-FR")} pour les {pool.role_size} profils au même poste.
+      La note est pondérée par le nombre de parties.
+    </p>}
     </> : <p>Échantillon insuffisant pour mesurer les caractéristiques. La note globale reste une estimation de jeu.</p>}
   </section>;
 }

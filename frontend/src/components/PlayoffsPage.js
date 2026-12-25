@@ -223,7 +223,19 @@ const PlayoffsPage = ({ standings=[], sharedBracket, userTeam, onPlayPlayoffMatc
       </div>
 
       {/* Double elimination bracket */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+      <section className="v-panel" style={{marginBottom:18}}>
+        <div className="v-head">
+          <h3>{playoffsData.champion ? "Phase finale terminée" : "Séries en cours"}</h3>
+          <span className="chip chip-accent">{activeRounds.map(round => ROUND_LABELS[round] || round).join(" · ") || playoffsData.champion?.name}</span>
+        </div>
+        {playoffsData.matches.filter(m => !m.completed && activeRounds.includes(m.round)).map(m =>
+          <div className="v-row" key={m.id}>
+            <strong>{m.team1_data?.name || m.team1_data?.abbr || m.team1}</strong>
+            <span>{m.team1_wins} – {m.team2_wins}</span>
+            <strong>{m.team2_data?.name || m.team2_data?.abbr || m.team2}</strong>
+          </div>)}
+      </section>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,360px),1fr))", gap: 20 }}>
         {/* Upper Bracket */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "var(--accent)", letterSpacing: 1, textTransform: "uppercase", borderBottom: "2px solid var(--accent)", paddingBottom: 6 }}>

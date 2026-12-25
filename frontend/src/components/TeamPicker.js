@@ -93,7 +93,7 @@ const TeamPicker = ({ teams, onSelectTeam, league = "LEC" }) => {
         className="text-center"
       >
         <h1 className="font-heading">
-          {league} <span>Manager</span> 2026
+          {league} <span>· Choix du club</span>
         </h1>
         <p className="subtitle">{subtitle}</p>
         {mpActive && mpPlayers.length > 1 && (

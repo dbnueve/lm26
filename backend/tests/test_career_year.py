@@ -113,7 +113,7 @@ def test_second_year_through_worlds_and_reload(fresh_game):
     _career_through_worlds(fresh_game, 2)
 
 
-def _career_through_worlds(fresh_game, years):
+def _career_through_worlds(fresh_game, years, inspect_split=None):
     previous = random.getstate()
     random.seed(2602)
     try:
@@ -128,6 +128,8 @@ def _career_through_worlds(fresh_game, years):
             if index:
                 _call(fresh_game, "POST", "/season/start")
             starters = list(GAME_STATE["teams"]["g2"]["roster"])
+            if inspect_split:
+                inspect_split(index, GAME_STATE)
             _call(fresh_game, "POST", "/season/simulate")
             _finish_playoffs(fresh_game, "g2")
             _finish_international(fresh_game, ("msi", "worlds")[index % 2],

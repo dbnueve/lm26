@@ -367,7 +367,9 @@ export default function FinancesPage({ userTeam, showToast }) {
               Bilan de saison
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <Row label="Revenus totaux" value={fmt(data.season_income)} color="var(--success, #22c55e)" />
+          <Row label="Revenus totaux" value={fmt(data.season_income)} color="var(--success, #22c55e)" />
+          {data.annual_allocation > 0 && <Row label="Dont dotation annuelle" value={fmt(data.annual_allocation)} />}
+          <p className="v-sub">À partir de la deuxième année, la direction finance jusqu’à cinq salaires de référence du club, dans la limite de la trésorerie initiale. Les primes de classement s’ajoutent après les playoffs.</p>
               <Row label="Charges totales" value={fmt(data.season_expenses)} color="var(--danger)" />
               <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, marginTop: 4 }}>
                 <Row

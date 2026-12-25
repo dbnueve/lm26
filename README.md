@@ -178,11 +178,15 @@ Les nouveaux effectifs utilisent les cinq joueurs du dernier match 2026 document
 
 Les notes de carrière et les caractéristiques sont sur **100**. La référence initiale utilise la saison professionnelle 2026 complète. Les rapports d’avant-match et les suggestions de draft utilisent la date virtuelle. Après 2026, le jeu conserve le dernier patch connu et utilise les parties simulées pour les profils quand l’échantillon est suffisant.
 
+La **polyvalence** mesure le nombre moyen de champions distincts sur dix parties du joueur au même poste. Le calcul exact tient compte des fréquences de sélection, sans tirage aléatoire. Il faut au moins dix parties avec un champion connu. La note compare cette diversité aux profils du même poste, toutes ligues confondues. Elle est centrée sur 72, avec 10 points par écart-type et un coefficient de confiance de `n / (n + 8)`. Un écart-type minimal de 0,5 champion évite d'amplifier les petites différences. Elle sert au scouting et ne modifie pas la note globale.
+
 Le calcul dans `backend/player_attributes.py` compare les performances par poste, avec des groupes par ligue, patch et champion quand il y a assez de données. Le poids de l’échantillon vaut `n / (n + 25)`. L’ajustement des performances est limité à ±10 et celui des adversaires à ±5. Le compteur d’entraînement garde les fractions de point entre les splits et chaque point entier compte dans la limite du potentiel.
 
 Les notes de **match** sont sur **10**. Le KDA vaut jusqu’à 4 points, la victoire 2 et le couple farm/vision 4. La vision compte davantage pour les supports. Le bilan du split passé reste disponible pour le recrutement de l’IA.
 
 En championnat, chaque split verse la moitié de la masse salariale annuelle, répartie sur les semaines du calendrier. Le calcul de trésorerie du scouting inclut les engagements en cours et les salaires du prochain demi-exercice. À la signature, le club paie l’indemnité. Les salaires sont prélevés aux échéances prévues.
+
+Les primes du jeu suivent le classement final des playoffs, puis celui de saison régulière pour départager les clubs éliminés au même tour ou non qualifiés. Chaque année après la première, la direction de chaque club reconduit peut financer jusqu’à cinq salaires calculés sur la note initiale du club. Cette dotation ne fait jamais dépasser le budget de départ et ne réduit pas un excédent existant. Les montants sont des paramètres de simulation.
 
 ### Préparer et analyser une rencontre
 
@@ -247,14 +251,28 @@ python backend/inspect_grid_capture.py chemin\vers\match.capture.json.gz
 
 ## Développement
 
+### Vérification avant une bêta solo
+
+Utilisez un emplacement vide. Les tests Python emploient leurs propres dossiers temporaires. Pour un essai manuel, conservez vos sauvegardes habituelles à part.
+
+1. Créez une carrière, ouvrez le titulaire de chaque poste et comparez la polyvalence avec celle d’un prospect au même poste. Une valeur absente est normale sous dix parties exploitables.
+2. Pendant le mercato, recrutez un titulaire et contrôlez l’indemnité, le contrat et le statut du joueur remplacé. Vérifiez le solde avant et après rechargement.
+3. Lancez une draft et une simulation rapide. Comparez le KDA, l’or et les objets au dernier instant du replay et dans le bilan. Vérifiez le filtre des objectifs.
+4. Terminez les playoffs, vérifiez la prime, puis passez au split suivant. Contrôlez les archives, le calendrier et la conservation des contrats.
+5. Après les Worlds, vérifiez les fins de contrat et la dotation annuelle. Rechargez la carrière pour contrôler que le solde reste identique.
+
+En cas d’écart, relevez le club, la saison, le split, la semaine, la dernière action et les valeurs avant et après. Ne publiez pas de clé API ni de fichier de configuration.
+
 ### Commandes utiles
 
 ```bash
 # Depuis backend/
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-# Contrôle long de cinq saisons LEC avec rechargement à chaque split
-python -m pytest -q tests/endurance_career.py
+# Cinq saisons LEC avec 20 rechargements et contrôle des titulaires et budgets
+python -m pytest -q -s tests/endurance_career.py::test_five_years_at_checkpoints
+# Même parcours avec toutes les écritures intermédiaires sur disque
+python -m pytest -q tests/endurance_career.py::test_five_years_and_twenty_reloads
 
 # Depuis frontend/
 npm ci

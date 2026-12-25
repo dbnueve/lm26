@@ -6,7 +6,7 @@ import axios from "axios";
 import PlayerDetailModal from "./PlayerDetailModal";
 
 // Negotiations Page Component
-const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSeasonStart, onPendingResolved, mpReady, focusedOffer }) => {
+const NegotiationsPage = ({ navigate, userTeam, teams, phase: phaseProp, onMakeOffer, onSeasonStart, onPendingResolved, mpReady, focusedOffer }) => {
   const mp = useSession();
   const mpActive = Boolean(mp?.sid && mp?.token);
   const playerImages = React.useContext(PlayerImagesContext);
@@ -332,7 +332,7 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
     return (
       <div className="animate-slide-up">
         <h2 className="font-heading" style={{ fontSize: 32, marginBottom: 24 }}>
-          Négociations de Transfert
+      Mercato
         </h2>
         <div style={{
           display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
@@ -353,16 +353,26 @@ const NegotiationsPage = ({ userTeam, teams, phase: phaseProp, onMakeOffer, onSe
             marginTop: 8, padding: "8px 16px", background: "var(--surface-2)",
             borderRadius: "var(--radius-xs)", fontSize: 12, color: "var(--text-2)", fontFamily: "var(--font-mono)"
           }}>
-            Phase actuelle : <strong style={{ color: "var(--accent)" }}>{phase}</strong>
+          <strong style={{ color: "var(--accent)" }}>{phase === "regular" ? "Saison régulière" : phase === "playoffs" ? "Playoffs" : "Inter-split"}</strong>
           </div>
         </div>
+        <section className="v-panel" style={{marginTop:18}}>
+          <div className="v-head"><h3>Préparer le prochain mercato</h3>
+            <button className="btn-primary" onClick={() => navigate("scouting")}>Observer les joueurs →</button>
+          </div>
+          <div className="v-row">
+            <span>Contrats en dernière année</span>
+            <strong>{userTeam.players.filter(p => p.contract_years === 1).map(p => p.name).join(", ") || "Aucun"}</strong>
+            <button className="v-link" onClick={() => navigate("finances")}>Voir les contrats →</button>
+          </div>
+        </section>
       </div>
     );
   }
 
   return (
     <div className="animate-slide-up">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+      <div style={{ display: "flex", flexWrap:"wrap", gap:14, justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
         <div>
           <h2 className="font-heading" style={{ fontSize: 32, marginBottom: 4 }}>
             Négociations de Transfert

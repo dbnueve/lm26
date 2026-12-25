@@ -798,6 +798,7 @@ function App() {
 
         {currentPage === "negotiations" && userTeamData && (
           <NegotiationsPage
+              navigate={setCurrentPage}
             userTeam={userTeamData}
             teams={teams}
             phase={gameState.phase}

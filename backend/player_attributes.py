@@ -4,7 +4,7 @@ import csv
 from collections import Counter, defaultdict
 from functools import cache, lru_cache
 from itertools import groupby
-from math import isfinite, sqrt
+from math import comb, isfinite, sqrt
 from pathlib import Path
 from statistics import mean, pstdev
 
@@ -143,6 +143,36 @@ def _note(z, games):
     return max(1, min(100, round(72 + 16 * z * games / (games + 8))))
 
 
+def _pool_diversity(champions):
+    """Expected distinct champions in ten games sampled without replacement."""
+    counts = Counter(c.strip().casefold() for c in champions if c and c.strip())
+    n = sum(counts.values())
+    if n < 10:
+        return None
+    draws = comb(n, 10)
+    return n, sum(draws - comb(n - count, 10) for count in counts.values()) / draws
+
+
+def _rate_pools(profiles, pools):
+    # One observation per player and position, before team aliases are added.
+    peers = defaultdict(list)
+    for key in profiles:
+        if key in pools:
+            peers[key[1]].append(pools[key][1])
+    norms = {role: (mean(values), max(.5, pstdev(values))) for role, values in peers.items()}
+    for key, profile in profiles.items():
+        if key not in pools:
+            continue
+        n, diversity = pools[key]
+        center, spread = norms[key[1]]
+        # A smaller spread in grades than single-game z-scores limits ceiling effects.
+        score = _note(.625 * (diversity - center) / spread, n)
+        profile["attributes"]["versatility"] = {
+            "games": n, "value": score, "distinct_per_ten": round(diversity, 2),
+            "role_average": round(center, 2), "role_size": len(peers[key[1]]),
+        }
+
+
 def _profiles(observed_rows, source, as_of):
     groups = defaultdict(list)
     rows = []
@@ -182,6 +212,7 @@ def _profiles(observed_rows, source, as_of):
         if scores:
             players[key].append((champion, scores, values.get("_opponent_elo"), values.get("_own_elo")))
     profiles = {}
+    pools = {}
     opposition_average = mean(reference_opponents) if reference_opponents else 0
     for key, games in players.items():
         if len(games) < 5:
@@ -197,15 +228,14 @@ def _profiles(observed_rows, source, as_of):
                     per_game.append(value)
             if len(per_game) >= 3:
                 measured["consistency"].append(mean(per_game))
-        counts = Counter(champion for champion, *_ in games if champion)
+        pool = _pool_diversity(champion for champion, *_ in games)
+        if pool:
+            pools[key] = pool
         attrs = {name: {"value": _note(mean(values), len(values)), "games": len(values)}
                  for name, values in measured.items() if name != "consistency" and len(values) >= 5}
         stability = measured["consistency"]
         if len(stability) >= 10:
             attrs["consistency"] = {"games": len(stability), "value": _note((.65 - pstdev(stability)) / .3, len(stability))}
-        if len(games) >= 10 and counts:
-            effective_pool = sum(counts.values()) ** 2 / sum(v * v for v in counts.values())
-            attrs["versatility"] = {"games": len(games), "value": _note((effective_pool - 4) / 2, len(games))}
         weights = ROLE_WEIGHTS[key[1]]
         covered = [(attrs[name]["value"], w) for name, w in zip(ATTRIBUTES, weights) if name in attrs and w]
         if len(covered) >= 3:
@@ -225,6 +255,7 @@ def _profiles(observed_rows, source, as_of):
                              "opponent_adjustment": rating - round(avg), "opponent_games": len(opponents),
                              "opponent_elo": round(1500 + mean(opponents)) if opponents else None, "games": len(games),
                              "as_of": as_of, "source": source, "position": key[1]}
+    _rate_pools(profiles, pools)
     by_role = defaultdict(list)
     by_league = defaultdict(list)
     for key, profile in profiles.items():

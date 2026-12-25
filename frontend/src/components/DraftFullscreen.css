@@ -23,7 +23,16 @@
   border-radius: var(--radius);
   background: var(--surface-1);
 }
-.draft-fullscreen-header h2 { text-transform: uppercase; }
+.draft-fullscreen-header h2 { letter-spacing:-.03em; text-transform:none; }
+.draft-fullscreen-header progress { display:block; margin-top:8px; }
+.draft-fullscreen .draft-fullscreen-team { border-radius:12px; background:var(--surface-1); }
+.draft-fullscreen-champions [role=button]:is(:focus-visible,[aria-pressed=true]) {
+  outline:2px solid var(--accent);
+  outline-offset:1px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .draft-fullscreen-champions [aria-disabled=false]:hover { transform:translateY(-2px); }
+}
 .draft-fullscreen-body {
   display: grid;
   grid-template-areas: "user choices enemy";

@@ -170,9 +170,14 @@ const MatchSimulation = ({ match, userTeam, teams, onClose, onStartDraft, draftC
           {isPvp && simError && <p role="alert">{simError}</p>}
           {phase === "pre" && !isPvp && (
             <div style={{ textAlign: "center" }}>
-              <h3 className="font-heading" style={{ fontSize: 24, marginBottom: 24 }}>
-                Préparation du Match
+          <h3 className="v-title" style={{marginBottom:12}}>
+            Avant-match
               </h3>
+          <p className="v-sub" style={{marginBottom:18}}>
+            {match.week && "Semaine "+match.week+" · "}
+            {userTeam.wins} V / {userTeam.losses} D
+            {opponentTeam?.wins != null && <> face à {opponentTeam.wins} V / {opponentTeam.losses} D</>}
+          </p>
               {simError && (
                 <div style={{
                   marginBottom: 16, padding: "10px 16px",
@@ -182,14 +187,14 @@ const MatchSimulation = ({ match, userTeam, teams, onClose, onStartDraft, draftC
                   {simError}
                 </div>
               )}
-              <div style={{ display: "flex", gap: 16, justifyContent: "center" }}>
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap:"wrap" }}>
                 <button className="btn-secondary" onClick={() => onStartDraft()} data-testid="start-draft-btn">
                   <Sword size={20} style={{ marginRight: 8 }} />
-                  Phase de Draft
+              Faire la draft
                 </button>
                 <button className="btn-primary" onClick={startMatch} disabled={simulating} data-testid="start-match-btn">
                   <GameController size={20} style={{ marginRight: 8 }} />
-                  Simulation Rapide
+              Simuler avec draft automatique
                 </button>
               </div>
             </div>
