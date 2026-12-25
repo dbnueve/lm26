@@ -30,6 +30,7 @@ import asyncio
 import copy
 import json
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -41,7 +42,12 @@ logger = logging.getLogger(__name__)
 
 # ── Storage ───────────────────────────────────────────────────────────────────
 _BASE_DIR = Path(__file__).resolve().parent
-SESSIONS_DIR = _BASE_DIR / "mp_sessions"
+_SAVE_DIR_ENV = os.environ.get("LM26_SAVE_DIR", "").strip()
+SESSIONS_DIR = (
+    Path(_SAVE_DIR_ENV).expanduser() / "mp_sessions"
+    if _SAVE_DIR_ENV
+    else _BASE_DIR / "mp_sessions"
+)
 
 # ── In-memory registry ────────────────────────────────────────────────────────
 @dataclass

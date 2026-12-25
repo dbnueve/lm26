@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 
-const BACKEND_BASE = process.env.REACT_APP_BACKEND_URL || "";
+const BACKEND_BASE = (process.env.REACT_APP_BACKEND_URL || "").replace(/\/+$/, "");
 const WS_BASE = BACKEND_BASE
   ? BACKEND_BASE.replace(/^https/, "wss").replace(/^http/, "ws")
   : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;

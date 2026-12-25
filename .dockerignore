@@ -1,0 +1,16 @@
+.git
+.github
+frontend
+node_modules
+backend/tests
+backend/__pycache__
+backend/game_save_*.json
+backend/game_save_*.bak
+backend/active_slot.txt
+backend/mp_sessions
+**/__pycache__
+*.pyc
+.env
+.env.*
+README.md
+netlify.toml

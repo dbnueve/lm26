@@ -1,0 +1,13 @@
+[build]
+  base = "frontend"
+  command = "npm ci --ignore-scripts --no-audit && npm run build"
+  publish = "build"
+
+[build.environment]
+  NODE_VERSION = "24"
+  CI = "false"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

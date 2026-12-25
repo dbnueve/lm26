@@ -7733,13 +7733,18 @@ async def _mp2_session_swap_middleware(request, call_next):
 # Include router
 app.include_router(api_router)
 
+_cors_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', 'http://localhost:3000').split(','),
+    allow_origins=_cors_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "Accept", "Origin", "X-Requested-With"],
 )
 
-logger.info("LM26 backend ready — CORS origins: %s",
-            os.environ.get('CORS_ORIGINS', 'http://localhost:3000'))
+logger.info("LM26 backend ready — CORS origins: %s", ", ".join(_cors_origins))

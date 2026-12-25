@@ -3,7 +3,7 @@ import axios from "axios";
 
 // Use relative URLs so the webpack devServer proxy routes /api/ to the FastAPI backend.
 // This works whether the app is accessed via localhost or a cloud preview URL.
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
+const BACKEND_URL = (process.env.REACT_APP_BACKEND_URL || "").replace(/\/+$/, "");
 const API = BACKEND_URL + "/api";
 
 // Context for lolesports player headshot URLs (name.toLowerCase() → url)
