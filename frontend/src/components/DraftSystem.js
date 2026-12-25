@@ -6,6 +6,26 @@ import { API_CLIENT } from "../shared";
 import { _ddVersion, toDDragonKey } from "./ddHelpers";
 import "./DraftFullscreen.css";
 
+function DraftReport({ data, source, blocked }) {
+  const stat = row => row.games + " p. · " + Math.round(100 * row.wins / row.games) + " %";
+  return <section className="draft-report" aria-label={"Rapport " + data.team}>
+    <header><strong>{data.team}</strong><span>{data.games} p.</span></header>
+    <small>{source} · Victoires</small>
+    {data.players.map(row => <div key={row.role}>
+      <div className="draft-report-player"><small>{row.role}</small>
+        <strong>{row.player || "Non renseigné"}</strong>
+        {row.games > 0 && <span>{row.scope === "role" && "Poste du club · "}{stat(row)}</span>}
+      </div>
+      <div className="draft-report-pool">
+        {!row.games && <span>Aucun historique</span>}
+        {row.champions.slice(0,2).map(c => <span key={c.name} className={blocked(c.name) ? "blocked" : ""}
+          title={c.name + " · " + c.wins + " victoires sur " + c.games}>
+          <b>{c.name}</b> {stat(c)}</span>)}
+      </div>
+    </div>)}
+  </section>;
+}
+
 // Draft System Component
 /**
  * DraftSystem — utilisable en solo ET en multijoueur.
@@ -224,7 +244,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
   const tierOrder = { "S": 0, "A": 1, "B": 2, "C": 3 };
 
   const suggestions = apiSuggestions;
-  const matchPlan = draftState?.match_plan || mpDraftState?.match_plan;
+  const reports = activeDraftState?.reports;
 
   const filteredChampions = useMemo(() => {
     let list;
@@ -311,24 +331,14 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
           {/* Your Team */}
           <div className="draft-fullscreen-team draft-fullscreen-user">
             <h3 style={{ color: "var(--accent)", marginBottom: 12, fontSize: 14 }}>VOTRE EQUIPE</h3>
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>BANS</div>
-              {[0, 1, 2, 3, 4].map(i => {
-                const name = normalizedDraftState?.user_bans[i];
-                return (
-                  <div key={i} style={{
-                    background: name ? "rgba(255,51,102,0.2)" : "var(--surface-1)",
-                    border: "1px solid " + (name ? "var(--danger)" : "var(--border)"),
-                    padding: "4px 8px", marginBottom: 4, borderRadius: 2,
-                    fontSize: 12, display: "flex", alignItems: "center", gap: 6
-                  }}>
-                    {name && <img loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} style={{ width: 24, height: 24, borderRadius: 2 }} onError={e => { e.currentTarget.style.display = "none"; }} />}
-                    {name || "-"}
-                  </div>
-
-                );
-              })}
-            </div>
+              <div className="draft-bans" aria-label="Bans">
+                {[0,1,2,3,4].map(i => {
+                  const name = normalizedDraftState?.user_bans[i];
+                  return <span key={i} title={name || "Ban " + (i+1)}>
+                    {name ? <img src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} /> : "—"}
+                  </span>;
+                })}
+              </div>
             <div>
               <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>PICKS</div>
               {[0, 1, 2, 3, 4].map(i => {
@@ -358,6 +368,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                 );
               })}
             </div>
+              {reports && <DraftReport data={reports.own} source={reports.source}
+                blocked={name => isUnavailable(name) || isFearless(name)} />}
           </div>
 
           {/* Champion Grid */}
@@ -382,17 +394,7 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                 <span style={{ color: "#666" }}>C-Tier</span>
               </div>
             </div>
-            {matchPlan && (() => {
-              const blocked = new Set([...(normalizedDraftState?.banned_champions || []), ...(normalizedDraftState?.user_picked_champions || []),
-                ...(normalizedDraftState?.enemy_picked_champions || []),
-                ...(draftState?.fearless_excluded || mpDraftState?.fearless_excluded || [])]);
-              const plans = isBanPhase ? matchPlan.bans : [...matchPlan.training, ...(matchPlan.alternatives || [])]
-                .filter(pick => openPositions.includes(pick.role)).map(pick => pick.champion);
-              const options = [...new Set(plans)].filter(name => !blocked.has(name) && allChampionsDeduped.some(champ => champ.name === name));
-              return options.length > 0 && <p className="card" style={{ padding: 10, marginBottom: 8 }}>
-                {isBanPhase ? "Bans repérés pendant la préparation" : "Champions préparés"} · {options.join(", ")}
-              </p>;
-            })()}
+
             {suggestions.length > 0 && normalizedDraftState?.current_turn === "user" && (
               <div style={{ marginBottom: 10, padding: "8px 10px", background: "rgba(255,184,0,0.06)", border: "1px solid rgba(255,184,0,0.22)", borderRadius: 4 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, color: "var(--amber)", marginBottom: 6 }}>
@@ -539,23 +541,14 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
           {/* Enemy Team */}
           <div className="draft-fullscreen-team draft-fullscreen-enemy">
             <h3 style={{ color: "var(--danger)", marginBottom: 12, fontSize: 14 }}>ADVERSAIRE</h3>
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>BANS</div>
-              {[0, 1, 2, 3, 4].map(i => {
-                const name = normalizedDraftState?.enemy_bans[i];
-                return (
-                  <div key={i} style={{
-                    background: name ? "rgba(255,51,102,0.2)" : "var(--surface-1)",
-                    border: "1px solid " + (name ? "var(--danger)" : "var(--border)"),
-                    padding: "4px 8px", marginBottom: 4, borderRadius: 2,
-                    fontSize: 12, display: "flex", alignItems: "center", gap: 6
-                  }}>
-                    {name && <img loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} style={{ width: 24, height: 24, borderRadius: 2 }} onError={e => { e.currentTarget.style.display = "none"; }} />}
-                    {name || "-"}
-                  </div>
-                );
-              })}
-            </div>
+              <div className="draft-bans" aria-label="Bans">
+                {[0,1,2,3,4].map(i => {
+                  const name = normalizedDraftState?.enemy_bans[i];
+                  return <span key={i} title={name || "Ban " + (i+1)}>
+                    {name ? <img src={`https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/champion/${toDDragonKey(name)}.png`} alt={name} /> : "—"}
+                  </span>;
+                })}
+              </div>
             <div>
               <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 6 }}>PICKS</div>
               {[0, 1, 2, 3, 4].map(i => {
@@ -574,6 +567,8 @@ const DraftSystem = ({ champions: initialChampions, matchId, onComplete, onCance
                 );
               })}
             </div>
+              {reports && <DraftReport data={reports.enemy} source={reports.source}
+                blocked={name => isUnavailable(name) || isFearless(name)} />}
           </div>
         </div>
       </div>

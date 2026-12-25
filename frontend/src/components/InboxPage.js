@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Envelope, EnvelopeOpen, CheckCircle, ArrowLeft } from "@phosphor-icons/react";
+import { motion } from "framer-motion";
+import { Envelope, CheckCircle } from "@phosphor-icons/react";
+import DetailPage from "./DetailPage";
 import { API_CLIENT } from "../shared";
 import "./InboxPage.css";
 
@@ -259,7 +260,7 @@ const ScoutingReportBody = ({ body }) => {
   );
 };
 
-const MessageDetail = ({ msg, onBack, children }) => {
+const MessageDetail = ({ msg, children }) => {
   const color = getColor(msg.sender);
   return (
     <motion.div
@@ -269,13 +270,7 @@ const MessageDetail = ({ msg, onBack, children }) => {
       transition={{ duration: 0.15 }}
       style={{ height: "100%", display: "flex", flexDirection: "column" }}
     >
-      {/* Back button */}
-      <button
-        onClick={onBack}
-        style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", color: "var(--text-2)", cursor: "pointer", fontSize: 13, padding: "0 0 14px 0", width: "fit-content" }}
-      >
-        <ArrowLeft size={14} /> Retour
-      </button>
+
 
       {/* Header */}
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", marginBottom: 20, paddingBottom: 20, borderBottom: "1px solid var(--border)" }}>
@@ -293,9 +288,7 @@ const MessageDetail = ({ msg, onBack, children }) => {
         </div>
       </div>
 
-      <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>{msg.subject}</div>
-
-      <div className="inbox-actions">{children}</div>
+      <h1 className="mail-subject">{msg.subject}</h1>
 
       {msg.type === TYPE_INTL
         ? <IntlStandingsBody body={msg.body} />
@@ -303,6 +296,7 @@ const MessageDetail = ({ msg, onBack, children }) => {
         ? <ScoutingReportBody body={msg.body} />
         : <div style={{ fontSize: 14, lineHeight: 1.8, color: "var(--text-2)", whiteSpace: "pre-wrap" }}>{msg.body}</div>
       }
+      <div className="inbox-actions">{children}</div>
     </motion.div>
   );
 };
@@ -440,6 +434,11 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
     (category === "all" || categoryOf(message) === category) &&
     (!term || normalize(`${message.subject} ${message.sender} ${message.body}`).includes(term))
   );
+  const nextUnread = filtered.find(m => !m.archived && !m.read && m.id !== selectedId);
+  function openMessage(message) {
+    setSelectedId(message.id);
+    if (!message.read && !message.archived) updateMessage(message, "read", true);
+  }
 
   return (
     <section className="club-inbox" aria-label="Boîte mail">
@@ -451,7 +450,7 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
       {error && <div role="alert" className="inbox-error">{error}
         <button type="button" className="btn-secondary" onClick={load}>Actualiser</button>
       </div>}
-      <div className="inbox-panels" data-open={Boolean(selected)}>
+      <div className="inbox-panels">
         <div className="inbox-list-panel">
           <div className="inbox-filters">
             <div className="inbox-tabs" style={{display:"flex",flexWrap:"wrap"}} role="group" aria-label="Dossiers">
@@ -471,15 +470,14 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
             {loading ? <p className="inbox-empty" role="status">Chargement…</p>
               : filtered.length === 0 ? <p className="inbox-empty">Aucun message dans cette vue.</p>
                 : filtered.map(message => <MessageRow key={message.id} msg={message}
-                  selected={selectedId === message.id} disabled={busy} onClick={() => {
-                    setSelectedId(message.id);
-                    if (!message.read && !message.archived) updateMessage(message, "read", true);
-                  }} />)}
+            selected={selectedId === message.id} disabled={busy} onClick={() => openMessage(message)} />)}
           </div>
         </div>
+      </div>
+      {selected && <DetailPage kind="Boîte mail" title={selected.subject} onBack={() => setSelectedId(null)}>
         <div className="inbox-reader">
-          <AnimatePresence mode="wait">
-            {selected ? <MessageDetail key={selected.id} msg={selected} onBack={() => setSelectedId(null)}>
+          {error && <div role="alert" className="inbox-error">{error}</div>}
+          <MessageDetail key={selected.id} msg={selected}>
               {selected.type === "match_preview" && <TrainingSuggestions key={selected.id} message={selected} />}
               {selected.conversation && <section className="conversation" aria-label="Décision de vestiaire">
                 <strong>Entretien de vestiaire</strong>
@@ -518,12 +516,11 @@ const InboxPage = ({ onUnreadChange, onNavigate }) => {
                 onClick={() => updateMessage(selected, "archived", !selected.archived)}>
                 {selected.archived ? "Restaurer" : "Archiver"}
               </button>
-            </MessageDetail> : <div className="inbox-empty inbox-placeholder">
-              <EnvelopeOpen size={42} /> Sélectionne un message
-            </div>}
-          </AnimatePresence>
+            {nextUnread && <button className="btn-primary" type="button" disabled={busy}
+              onClick={() => { openMessage(nextUnread); window.scrollTo(0, 0); }}>Lire le prochain non lu →</button>}
+          </MessageDetail>
         </div>
-      </div>
+      </DetailPage>}
     </section>
   );
 };

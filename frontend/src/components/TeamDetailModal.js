@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import DetailPage from "./DetailPage";
+import ChampionProfile from "./ChampionProfile";
 import { ChartBar, Sword, Users } from "@phosphor-icons/react";
 import { API_CLIENT, PlayerImagesContext } from "../shared";
 import TeamLogo from "./TeamLogo";
@@ -10,17 +12,17 @@ const tabs = [{ id: "roster", label: "Effectif", Icon: Users },
   { id: "picks", label: "Picks", Icon: ChartBar }, { id: "bans", label: "Bans", Icon: Sword }];
 const roles = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 
-function ChampionTable({ rows, bans }) {
+function ChampionTable({ rows, bans, onChampion }) {
   if (!rows.length) return <p className="champion-profile-status">Aucune donnée dans ce périmètre.</p>;
   const headers = bans ? ["Champion", "Côté bleu", "Côté rouge", "Total"] : ["Champion", "Parties", "Victoires"];
   const top = rows[0][bans ? "total" : "picks"] || 1;
   return <section className="champion-section"><div className="analysis-table"><table>
     <thead><tr>{headers.map(label => <th key={label}>{label}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.name}>
-      <td><span className="detail-table-identity">
+      <td><button className="detail-player-link detail-table-identity" type="button" onClick={() => onChampion(row.name)}>
         <img alt="" width="28" height="28" loading="lazy" src={`https://ddragon.leagueoflegends.com/cdn/${_ddVersion}/img/champion/${toDDragonKey(row.name)}.png`} />
         <span>{row.name}<meter min="0" max={top} value={bans ? row.total : row.picks} aria-label={`${row.name} · ${bans ? row.total : row.picks}`} /></span>
-      </span></td>
+      </button></td>
       {(bans ? [row.blue, row.red, row.total] : [row.picks, `${row.wr}%`]).map((value, i) => <td key={headers[i + 1]}>{value}</td>)}
     </tr>)}</tbody>
   </table></div></section>;
@@ -49,18 +51,20 @@ export default function TeamDetailModal({ team, onClose }) {
   const roster = [...(detail?.players || [])].sort((a, b) => Number(Boolean(b.is_starter)) - Number(Boolean(a.is_starter))
     || roles.indexOf(a.position) - roles.indexOf(b.position));
 
-  if (selected) return <PlayerDetailModal player={selected} onClose={() => setSelected(null)} />;
-
-  return <div className="modal-overlay" onClick={onClose}>
-    <article className="analysis-profile detail-profile-team" role="dialog" aria-modal="true" aria-label={`Fiche ${name}`} onClick={event => event.stopPropagation()}>
+  const [champion, setChampion] = useState(null);
+  return <DetailPage kind="Équipes" title={name} onBack={onClose}>
+    <article className="analysis-profile detail-profile-team">
       <ProfileHero title={name} subtitle={[abbr, (detail?.qualified ?? team.qualified) ? "Playoffs" : null].filter(Boolean).join(" · ")}
-        avatar={<TeamLogo teamId={team.id} abbr={abbr} size={66} noClick />} onClose={onClose} />
+        avatar={<TeamLogo teamId={team.id} abbr={abbr} size={66} noClick />} />
       <div className="champion-profile-content">
         <ProfileTotals items={[["Elo", detail?.elo ?? team.elo, true], ["Victoires", wins], ["Défaites", losses],
           ["Taux de victoire", wins + losses ? `${Math.round(wins * 100 / (wins + losses))}%` : "—"], ["Note collective", detail?.rating ?? team.rating]]} />
         <ProfileNav label="Rubriques de la fiche équipe" tabs={tabs} active={view} onChange={setView} />
         {!detail && <p className="champion-profile-status" role="status">{error ? "Impossible de charger la fiche." : "Chargement de l’effectif…"}</p>}
         {detail && view === "roster" && <section className="champion-section">
+          <div className="detail-strip"><strong>{roster.length} joueurs</strong>
+            <span>{roster.filter(p => p.is_starter).length} titulaires</span>
+            <span>{roster.filter(p => p.contract_years === 1).length} en dernière année de contrat</span></div>
           <div className="analysis-table"><table><thead><tr>{["Joueur", "Poste", "Statut", "Note", "Forme", "Potentiel", "Contrat"].map(label => <th key={label}>{label}</th>)}</tr></thead>
             <tbody>{roster.map(player => <tr key={player.id}>
               <td><button className="detail-player-link detail-table-identity" type="button" onClick={() => setSelected(player)}>
@@ -74,8 +78,10 @@ export default function TeamDetailModal({ team, onClose }) {
             </tr>)}</tbody>
           </table></div>
         </section>}
-        {detail && view !== "roster" && <ChampionTable key={view} rows={detail.champion_stats?.[view] || []} bans={view === "bans"} />}
+        {detail && view !== "roster" && <ChampionTable onChampion={setChampion} key={view} rows={detail.champion_stats?.[view] || []} bans={view === "bans"} />}
       </div>
     </article>
-  </div>;
+    {selected && <PlayerDetailModal player={selected} onClose={() => setSelected(null)} />}
+    {champion && <ChampionProfile champion={{name:champion}} split="current" initialSource="save" onClose={() => setChampion(null)} />}
+  </DetailPage>;
 }

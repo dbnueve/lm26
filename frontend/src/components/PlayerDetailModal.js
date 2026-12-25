@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import DetailPage from "./DetailPage";
+import ChampionProfile from "./ChampionProfile";
 import { motion } from "framer-motion";
 import { ChartBar, Shield, Sword } from "@phosphor-icons/react";
 import { API_CLIENT, PlayerImagesContext, toFlag, formatMoney } from "../shared";
@@ -12,6 +14,7 @@ import { ProfileHero, ProfileNav, ProfileTotals } from "./DetailProfile";
 const PlayerDetailModal = ({ player, onClose, actions = null }) => {
   const playerImages = React.useContext(PlayerImagesContext);
   const [tab, setTab] = useState("overview");
+  const [champion, setChampion] = useState(null);
   const [scores, setScores] = useState(null);
   const playerId = player?.id;
   React.useEffect(() => {
@@ -52,19 +55,9 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
     : null;
 
   return (
-    <motion.div
-      className="modal-overlay"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      onClick={onClose}
-    >
-      <motion.div
-        className="analysis-profile detail-profile-player" role="dialog" aria-modal="true" aria-label={`Fiche ${player.name}`}
-        initial={{ scale: 0.92, opacity: 0, y: 20 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.92, opacity: 0, y: 20 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <ProfileHero title={player.name} image={splashUrl} onClose={onClose}
+    <DetailPage kind="Joueurs" title={player.name} onBack={onClose}>
+      <article className="analysis-profile detail-profile-player">
+        <ProfileHero title={player.name} image={splashUrl}
           subtitle={[toFlag(player.nationality), player.position, teamLabel, leagueLabel, player.age != null && `${player.age} ans${player.age_estimated || player.scouting_evidence?.source === "catalogue" ? " (estimation)" : ""}`].filter(Boolean).join(" · ")}
           avatar={<span className="detail-profile-avatar">{player.name.slice(0, 2).toUpperCase()}
             {imgUrl && <img loading="lazy" src={imgUrl} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
@@ -78,6 +71,12 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
           {/* ── OVERVIEW TAB ─────────────────────────────────────────────────── */}
           {tab === "overview" && (
             <>
+              {pool.length > 0 && <div className="detail-strip">
+                <strong>{poolLabel || "Pool de champions"}</strong>
+                {[...pool].sort((a,b) => (b[1]?.games || 0) - (a[1]?.games || 0)).slice(0,3).map(([name, stats]) =>
+                  <button type="button" key={name} onClick={() => setChampion(name)}>{name}
+                    {stats?.games != null && <span> · {stats.games} p.</span>}</button>)}
+              </div>}
               <PlayerAttributes player={player} />
               {player.partnerships && <details>
                 <summary>Duos en compétition nationale</summary>
@@ -248,7 +247,7 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                           />
                         </div>
                         <div style={{ padding: "8px 10px" }}>
-                          <div style={{ fontWeight: 700, fontSize: 13 }}>{champ}</div>
+                <button className="detail-player-link" type="button" onClick={() => setChampion(champ)}>{champ}</button>
                           {scores?.playerId === playerId && scores?.data?.[champ] != null &&
                             <div style={{ fontSize: 12, marginTop: 4, color: "var(--text-2)" }}
                               title="Estimation au poste actuel selon les matchs connus à cette date et les scrims">
@@ -300,7 +299,7 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
                               style={{ width: 28, height: 28, borderRadius: 4, flexShrink: 0 }}
                               onError={e => { e.currentTarget.style.display = "none"; }}
                             />
-                            <div style={{ flex: 1, fontWeight: 600, fontSize: 13 }}>{champ}</div>
+                <button className="detail-player-link" style={{ flex: 1 }} type="button" onClick={() => setChampion(champ)}>{champ}</button>
                             <div style={{ fontSize: 12, color: "var(--text-2)" }}>{games}G</div>
                             <div style={{ fontSize: 13, fontWeight: 700, color: wrColor, minWidth: 38, textAlign: "right" }}>{wr}%</div>
                           </div>
@@ -315,8 +314,10 @@ const PlayerDetailModal = ({ player, onClose, actions = null }) => {
             </>
           )}
         </div>
-      </motion.div>
-    </motion.div>
+      </article>
+      {champion && <ChampionProfile champion={{name:champion}} role={player.position} split="current"
+        initialSource={simulatedSeason ? "save" : "pro"} onClose={() => setChampion(null)} />}
+    </DetailPage>
   );
 };
 

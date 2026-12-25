@@ -22,16 +22,12 @@
   gap: 10px;
   font-size: 24px;
 }
-.inbox-panels {
-  display: grid;
-  grid-template-columns: minmax(265px, 34%) minmax(0, 1fr);
-  height: max(360px, calc(100dvh - 135px));
-}
+.inbox-panels { display: block; }
 .inbox-list-panel {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
+
 }
 .inbox-filters {
   display: grid;
@@ -57,16 +53,16 @@
 .inbox-row { width: 100%; text-align: left; border: 0; font: inherit; }
 .inbox-row:hover:not(:disabled) { background: var(--surface-2) !important; }
 .inbox-row:focus-visible { outline-offset: -2px; }
-.inbox-reader { overflow: auto; padding: 22px; min-width: 0; overflow-wrap: anywhere; }
+.inbox-reader { padding:clamp(16px,3vw,44px); border:1px solid var(--border); border-radius:14px; background:var(--surface-1); overflow-wrap:anywhere; }
+.inbox-reader > div { max-width: 1000px; margin:auto; }
+.inbox-reader .inbox-actions { margin:28px 0 0; border-top:1px solid var(--border); padding-top:18px; }
+.mail-subject { font-size:clamp(21px,2vw,30px); margin:0 0 22px; }
 .inbox-actions { margin-bottom: 18px; }
 .inbox-empty { padding: 24px; color: var(--text-2); text-align: center; }
 .inbox-placeholder { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; }
 .inbox-error { padding: 10px 16px; color: var(--danger); }
 @media (max-width: 700px) {
-  .inbox-panels { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .inbox-list-panel { border-right: 0; }
-  .inbox-panels[data-open="true"] .inbox-list-panel,
-  .inbox-panels[data-open="false"] .inbox-reader { display: none; }
+
   .inbox-reader { padding: 16px; }
 }
 .club-inbox .conversation {

@@ -36,13 +36,13 @@
 .draft-fullscreen-body {
   display: grid;
   grid-template-areas: "user choices enemy";
-  grid-template-columns: clamp(125px, 15vw, 255px) minmax(0, 1fr) clamp(125px, 15vw, 255px);
+  grid-template-columns: clamp(208px,22vw,350px) minmax(0,1fr) clamp(208px,22vw,350px);
   gap: clamp(8px, 1.3vw, 20px);
   flex: 1;
   min-height: 0;
 }
 .draft-fullscreen-user { grid-area: user; }
-.draft-fullscreen-user > div:last-child > div {
+.draft-fullscreen-user > div:nth-child(3) > div {
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
@@ -104,3 +104,25 @@
   font-size: 11px;
 }
 
+
+.draft-fullscreen-team { display:flex; flex-direction:column; gap:7px; }
+.draft-fullscreen-team > * { flex:none; }
+.draft-fullscreen-team > h3 { margin:0 !important; }
+.draft-bans { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.draft-bans span { display:grid; place-items:center; background:#ec516012; border:1px solid #ec51604a; color:#f48898; border-radius:5px; overflow:hidden; }
+.draft-bans img { width:100%; height:32px; object-fit:cover; filter:saturate(.6); font-size:10px; }
+.draft-report { margin-top:auto; font-size:12px; font-variant-numeric:tabular-nums; background:#080d1577; padding:10px; border-radius:10px; }
+.draft-report header,.draft-report-player,.draft-report-pool { display:flex; gap:6px; justify-content:space-between; align-items:baseline; }
+.draft-report header { font-size:14px; color:#8cc9ff; }
+.draft-fullscreen-enemy .draft-report header { color:#ff91a4; }
+.draft-report small,.draft-report span { color:var(--text-2); font-size:11px; }
+.draft-report > div { margin-top:7px; padding-top:7px; border-top:1px solid var(--border); }
+.draft-report-player strong { margin-right:auto; font-size:13px; overflow-wrap:anywhere; }
+.draft-report-pool { margin-top:3px; flex-wrap:wrap; }
+.draft-report-pool b { color:var(--text-1); }
+.draft-report-pool .blocked b { color:var(--text-2); text-decoration:line-through; }
+@media (max-height:800px) {
+  .draft-report > div { margin-top:4px; padding-top:4px; }
+  .draft-report { padding:6px; }
+  .draft-fullscreen-team > div:nth-child(3) > div:not(:first-child) { padding:2px 6px !important; }
+}

@@ -13,6 +13,9 @@ def test_preview_is_delivered_before_draft_and_persists(fresh_game):
     draft = client.post("/api/draft/start", json={"match_id": report["match_id"]})
     assert draft.status_code == 200
     assert draft.json()["match_plan"] == report["match_plan"]
+    reports = draft.json()["reports"]
+    assert len(reports["own"]["players"]) == len(reports["enemy"]["players"]) == 5
+    assert reports["enemy"]["team"] != reports["own"]["team"]
     assert [m["id"] for m in client.get("/api/inbox").json()["messages"] if m["type"] == "match_preview"] == [report["id"]]
     assert client.post("/api/saves/1/load").status_code == 200
     assert [m["id"] for m in client.get("/api/inbox").json()["messages"] if m["type"] == "match_preview"] == [report["id"]]
@@ -58,6 +61,21 @@ def test_match_report_excludes_same_day_and_future_professional_results(monkeypa
     assert report["bans"] == ["Ahri"]
     assert report["training"] == [{"role": "MID", "champion": "Ahri"}]
     assert "Karma" not in report["body"] and "Lulu" not in report["body"]
+    assert report["reports"]["own"]["games"] == 1
+    assert "Karma" not in str(report["reports"]) and "Lulu" not in str(report["reports"])
+
+
+def test_draft_report_separates_starter_from_role():
+    games = [({"picks": {"MID": (name, champ)}, "won": won}, {}) for name, champ, won in
+             [("Former", "Ahri", True), ("Current", "Azir", False), ("Current", "Azir", True)]]
+
+    def mid(name):
+        report = match_preparation.draft_report("Club", {"MID": name}, games)
+        return next(row for row in report["players"] if row["role"] == "MID")
+
+    assert mid("current")["champions"] == [{"name": "Azir", "games": 2, "wins": 1}]
+    assert mid("New")["scope"] == "role"
+    assert mid("New")["games"] == 3
 
 
 def test_champion_profile_and_player_attributes(fresh_game):

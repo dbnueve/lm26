@@ -4709,7 +4709,11 @@ async def draft_start(body: DraftStartRequest = DraftStartRequest()):
         elif own == blue_id:
             own, opponent = blue, red
     context = _grid_context(GAME_STATE, own, opponent, side, body.patch, scope, (match or {}).get("week"))
-    report = _send_match_preview(match, body.match_id, scope and scope.lower(), own)
+    owner = club_id(own)
+    report = _send_match_preview(match, body.match_id, scope and scope.lower(), owner)
+    if match and owner and owner in (blue_id, red_id) and blue_id and red_id:
+        # Refresh the lineups even when the preview was delivered before a substitution.
+        context["reports"] = create_report(GAME_STATE, match, scope and scope.lower(), owner, REAL_ROSTERS)["reports"]
     if report:
         context["match_plan"] = report["match_plan"]
     draft = {

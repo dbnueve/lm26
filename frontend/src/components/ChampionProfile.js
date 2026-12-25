@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ChartBar, Crosshair, Users, X } from "@phosphor-icons/react";
+import { ChartBar, Crosshair, Users } from "@phosphor-icons/react";
+import DetailPage from "./DetailPage";
 import { API_CLIENT } from "../shared";
 import { toDDragonKey } from "./ddHelpers";
 import "./AnalysisProfiles.css";
@@ -57,26 +58,21 @@ export default function ChampionProfile({ champion, role, split, label, initialS
     return () => { active = false; };
   }, [champion.name, role, source, split]);
 
-  useEffect(() => {
-    function dismiss(event) { if (event.key === "Escape") onClose(); }
-    window.addEventListener("keydown", dismiss);
-    return () => window.removeEventListener("keydown", dismiss);
-  }, [onClose]);
+
 
   const detail = state.source === source && state.data;
-  const overview = source === initialSource ? champion : detail && { picks: detail.summary.games, bans: detail.bans,
+  const overview = source === initialSource && champion.picks != null ? champion : detail && { picks: detail.summary.games, bans: detail.bans,
     win_rate: detail.summary.games ? Math.round(detail.summary.wins * 100 / detail.summary.games) : null,
     presence: detail.total && !role ? Math.min(100, Math.round((detail.summary.games + detail.bans) * 100 / detail.total)) : null };
-  const context = source === "save" ? (initialSource === "save" ? label : "Matchs de la sauvegarde") : "Matchs pros 2026";
+  const context = source === "save" ? (initialSource === "save" && label ? label : "Matchs de la sauvegarde") : "Matchs pros 2026";
   const splash = `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${encodeURIComponent(toDDragonKey(champion.name))}_0.jpg`;
   const hasDetail = detail && !detail.archived_summary && detail.summary.games > 0;
 
-  return <div className="modal-overlay" onClick={onClose}>
-    <article role="dialog" aria-modal="true" aria-label={`Fiche ${champion.name}`} className="analysis-profile"
-      onClick={event => event.stopPropagation()}>
+  return <DetailPage kind="Champions" title={champion.name} onBack={onClose}>
+    <article className="analysis-profile">
       <header className="champion-profile-hero" style={{ "--champion-splash": `url("${splash}")` }}>
         <div className="champion-profile-identity"><p>{context}{role && ` · ${role}`}</p><h2>{champion.name}</h2></div>
-        <button type="button" className="champion-profile-close" onClick={onClose} aria-label="Fermer" autoFocus><X size={20} /></button>
+
       </header>
       <div className="champion-profile-content">
       {overview && <dl className="analysis-totals champion-profile-totals">
@@ -98,16 +94,16 @@ export default function ChampionProfile({ champion, role, split, label, initialS
       {detail && !detail.archived_summary && !detail.summary.games && <p className="champion-profile-status">Aucune partie dans ce périmètre.</p>}
       {hasDetail && view === "overview" && <>
         <PatchTrend rows={detail.patches} />
-        <Breakdown title="Par poste" rows={detail.roles} />
-        <Breakdown title="Par côté" rows={detail.sides} />
+        <div className="detail-pair"><Breakdown title="Par poste" rows={detail.roles} />
+        <Breakdown title="Par côté" rows={detail.sides} /></div>
         <Breakdown title="Historique des patchs" rows={detail.patches} />
       </>}
       {hasDetail && view === "players" && <>
-        <Breakdown title="Joueurs" rows={detail.players} />
-        <Breakdown title="Équipes" rows={detail.teams} />
+        <div className="detail-pair"><Breakdown title="Joueurs" rows={detail.players} />
+        <Breakdown title="Équipes" rows={detail.teams} /></div>
       </>}
       {hasDetail && view === "matchups" && <Breakdown title="Matchups directs" rows={detail.matchups} />}
       </div>
     </article>
-  </div>;
+  </DetailPage>;
 }

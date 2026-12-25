@@ -123,6 +123,23 @@ def _simulated_records(state, teams, fixture, scope):
         yield records
 
 
+def draft_report(team, lineup, history):
+    players = []
+    for role in POSITIONS.values():
+        starter = lineup.get(role)
+        rows = [(side["picks"][role], side["won"]) for side, _ in history if role in side["picks"]]
+        personal = [(pick, won) for pick, won in rows
+                    if starter and (pick[0] or "").casefold() == starter.casefold()]
+        selected = personal or rows
+        games = Counter(champ for (_, champ), _ in selected)
+        wins = Counter(champ for (_, champ), won in selected if won)
+        players.append({"role": role, "player": starter, "scope": "player" if personal else "role",
+                        "games": len(selected), "wins": sum(wins.values()),
+                        "champions": [{"name": champ, "games": count, "wins": wins[champ]}
+                                      for champ, count in games.most_common(3)]})
+    return {"team": team, "games": len(history), "players": players}
+
+
 def create_report(state, match, scope, own_id, original_rosters=None):
     teams = (match.get("team1"), match.get("team2"))
     ids = tuple(map(club_id, teams))
@@ -182,11 +199,15 @@ def create_report(state, match, scope, own_id, original_rosters=None):
     source = "Matchs joués dans la sauvegarde" if is_save else f"Oracle’s Elixir · 180 jours avant le {day}"
     lines = [f"{names[own]} – {names[enemy]} · Patch {context['patch_label']}", source,
              f"Échantillon : {a['games']} / {b['games']} parties · Face-à-face : {h2h[own]}–{h2h[enemy]}", "", "Duels par poste"]
+    reports = {"source": source, "own": draft_report(names[own], roles[own], histories[own]),
+               "enemy": draft_report(names[enemy], roles[enemy], histories[enemy])}
     for role in POSITIONS.values():
-        def duel(index, profile):
-            pool = ", ".join(f"{item['champion']} ({item['games']} p.)" for item in profile["picks"].get(role, ()))
-            return f"{roles[index].get(role, 'Titulaire inconnu')} · {pool or 'pool indisponible'}"
-        lines.append(f"{role} · {duel(own, a)} / {duel(enemy, b)}")
+        def duel(side):
+            row = next(p for p in reports[side]["players"] if p["role"] == role)
+            pool = ", ".join(f"{c['name']} ({c['games']} p., {c['wins']} V)" for c in row["champions"])
+            label = "poste du club · " if pool and row["scope"] == "role" else ""
+            return f"{row['player'] or 'Titulaire inconnu'} · {label}{pool or 'pool indisponible'}"
+        lines.append(f"{role} · {duel('own')} / {duel('enemy')}")
     for index, profile in ((own, a), (enemy, b)):
         lines.extend(("", names[index]))
         for label, name in (("Bans utilisés", "bans"), ("Bans subis", "target_bans")):
@@ -200,4 +221,4 @@ def create_report(state, match, scope, own_id, original_rosters=None):
     alternatives = [{"role": role, "champion": item["champion"]} for role, picks in a["picks"].items()
                     for item in picks[1:2]]
     return {"body": "\n".join(lines), "opponent": names[enemy], "training": plan, "alternatives": alternatives,
-            "bans": [champ for champ, _ in b["target_bans"]], "as_of": day}
+            "bans": [champ for champ, _ in b["target_bans"]], "as_of": day, "reports": reports}

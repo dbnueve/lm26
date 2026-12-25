@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { PageStack, leaveDetails } from "./components/DetailPage";
 import "@/App.css";
 import "@/Workspace.css";
 import "@/V3.css";
@@ -51,9 +52,9 @@ function App() {
   const [champions, setChampions] = useState({});
   const [playerImages, setPlayerImages] = useState({});
   const [teamLogos, setTeamLogos] = useState({});
-  const [quickProfile,setQuickProfile] = useState(null);
-  const [globalTeamModal, setGlobalTeamModal] = useState(null); // {id, abbr}
-  const openTeam = React.useCallback((teamId, abbr) => setGlobalTeamModal({ id: teamId, abbr }), []);
+  const [profiles, setProfiles] = useState([]);
+  const openProfile = useCallback(item => setProfiles(stack => [...stack, item]), []);
+  const openTeam = useCallback((id, abbr) => openProfile({ team: { id, abbr } }), [openProfile]);
   const [currentPage, setCurrentPage] = useState(() => window.location.hash === "#inbox" ? "inbox" : "dashboard");
   const [activeMatch, setActiveMatch] = useState(null);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -751,8 +752,9 @@ function App() {
         </div>
       )}
       <Navigation teams={teams} champions={champions}
-            onProfile={item => item.team ? openTeam(item.team.id,item.team.abbr) : setQuickProfile(item)}
+          onProfile={openProfile}
             onContinue={() => {
+            leaveDetails();
               if (gameState.phase === "preseason") return setCurrentPage(currentPage === "negotiations" ? "dashboard" : "negotiations");
               if (splitStatus?.is_offseason) return loadSplitStatus(gameState.userTeam);
               const next = schedule.find(m => !m.played && [m.team1,m.team2].includes(gameState.userTeam));
@@ -763,13 +765,14 @@ function App() {
         online={Boolean(mp2.sid && socket.connected)}
         latency={socket.latency}
         currentPage={currentPage}
-        setCurrentPage={setCurrentPage}
+          setCurrentPage={id => { leaveDetails(); setCurrentPage(id); }}
         userTeam={userTeamData}
         onChangeSave={goToSaveSelection}
         unreadInbox={unreadInbox}
       />
 
       <main className="main-content app-with-sidebar">
+          <PageStack>
         <ErrorBoundary label="Erreur dans la page">
         {currentPage === "dashboard" && userTeamData && (
           <Dashboard
@@ -890,7 +893,14 @@ function App() {
         {currentPage === "finances" && userTeamData && (
           <FinancesPage userTeam={userTeamData} showToast={showToast} />
         )}
-        </ErrorBoundary>
+        {profiles.map(({ player, champion, team }, index) => {
+          const close = () => setProfiles(stack => stack.slice(0, index));
+          if (player) return <PlayerDetailModal key={index} player={player} onClose={close} />;
+          if (champion) return <ChampionProfile key={index} champion={champion} split="current" initialSource="save" onClose={close} />;
+          return <TeamDetailModal key={index} team={team} onClose={close} />;
+        })}
+          </ErrorBoundary>
+          </PageStack>
       </main>
 
       <ErrorBoundary label="Erreur dans la simulation">
@@ -1005,14 +1015,7 @@ function App() {
           />
         )}
       </AnimatePresence>
-      {/* Global team detail modal — triggered by any TeamLogo click */}
-      <AnimatePresence>
-        {quickProfile?.player && <PlayerDetailModal player={quickProfile.player} onClose={() => setQuickProfile(null)}/>}
-          {quickProfile?.champion && <ChampionProfile champion={quickProfile.champion} split="current" initialSource="save" onClose={() => setQuickProfile(null)}/>}
-          {globalTeamModal && (
-          <TeamDetailModal team={globalTeamModal} onClose={() => setGlobalTeamModal(null)} />
-        )}
-      </AnimatePresence>
+
     </div>
     </PlayerImagesContext.Provider>
     </TeamLogosContext.Provider>
