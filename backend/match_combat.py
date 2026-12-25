@@ -109,7 +109,7 @@ class Combat:
             readiness += 1.5 * ("sp" in tags and len(participants) <= 2)
             readiness += (p.health - 100) / 17 + .7 * (p.flash_ready <= g.t)
             readiness += (1 + cc * .35 + .7 * ("tf" in tags and len(participants) >= 3)) * (p.ultimate_ready <= g.t)
-        return (readiness / len(participants) + .52 * g.powers[side] + 6.5 * len(participants) + (1.65 if g.t >= 1200 else 1.0) * items_and_skill
+        return (readiness / len(participants) + .52 * g.powers[side] + 6.5 * len(participants) + (1.95 if g.t >= 1200 else 1.0) * items_and_skill
                 + 1.6 * min(2, vision) + tempo + 4.5 * (g.baron[side] > g.t)
                 + 6 * (g.elder[side] > g.t) + g.dragons[side] * .6)
 

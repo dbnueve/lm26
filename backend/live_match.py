@@ -36,7 +36,7 @@ class Match:
         self.combat = Combat(self)
         self.dragons, self.guards, self.baron, self.elder, self.herald = (Counter() for _ in range(5))
         self.spawn = {"drake": 300, "herald": 900, "baron": 1200}
-        self.due = {"drake": rng.randrange(340, 480, 10), "herald": rng.randrange(940, 1110, 10),
+        self.due = {"drake": rng.randrange(340, 480, 10), "herald": rng.randrange(940, 1150, 10),
                     "baron": rng.randrange(1460, 1780, 10)}
         self.soul = self.winner = self.first_tower = self.siege = None
         self.push = self.objective = None
@@ -118,6 +118,11 @@ class Match:
         advantage = self.gap() + 1800 * sum(sign(p.side) for p in self.players if not p.dead_until)
         side = 1 if advantage > 0 or (not advantage and self.rng.random() < .5) else 2
         tempo = self.call(side)
+        # Don't start a long push just before the first Baron setup unless
+        # the team explicitly wants to accelerate or already has an open base.
+        if (not self.baron and self.due.get("baron", math.inf) <= t + 80
+                and tempo != "accelerate" and not any(l.inhibitor_until[side] > t for l in self.lanes.values())):
+            return
         if t >= 1520 or (abs(advantage) > 2000 and self.rng.random() < (.75 if tempo == "accelerate" else .55)):
             self.attack(side, self.best_lane(side), 150 if t >= 1520 else 75)
 
@@ -252,6 +257,11 @@ class Match:
             return
         point = PITS[kind]
         groups = self.nearby(point, 9)
+        # A late Herald needs enough time to finish before despawn.
+        if kind == "herald" and t + 20 >= 1185:
+            del self.due[kind]
+            self.objective = None
+            return
         if max(map(len, groups.values())) < 2:
             if t > self.due[kind] + 45:
                 self.due[kind] = t + 90
