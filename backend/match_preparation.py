@@ -199,8 +199,10 @@ def create_report(state, match, scope, own_id, original_rosters=None):
     source = "Matchs joués dans la sauvegarde" if is_save else f"Oracle’s Elixir · 180 jours avant le {day}"
     lines = [f"{names[own]} – {names[enemy]} · Patch {context['patch_label']}", source,
              f"Échantillon : {a['games']} / {b['games']} parties · Face-à-face : {h2h[own]}–{h2h[enemy]}", "", "Duels par poste"]
-    reports = {"source": source, "own": draft_report(names[own], roles[own], histories[own]),
-               "enemy": draft_report(names[enemy], roles[enemy], histories[enemy])}
+    reports = {"source": source, "patch": context["patch_label"], "duels": [h2h[own], h2h[enemy]]}
+    for key, index, profile in (("own", own, a), ("enemy", enemy, b)):
+        reports[key] = {**draft_report(names[index], roles[index], histories[index]),
+                        **{field: profile[field] for field in ("bans", "target_bans", "objectives", "duration")}}
     for role in POSITIONS.values():
         def duel(side):
             row = next(p for p in reports[side]["players"] if p["role"] == role)

@@ -35,6 +35,14 @@ def test_preview_can_add_champion_to_weekly_scrim(fresh_game):
         assert response.json()["champion"] == "Ahri"
     program = client.get("/api/training/program").json()
     assert sum(slot["picks"].get("MID") == "Ahri" for slot in program["sessions"]) == 1
+    def preview():
+        return next(m for m in client.get("/api/inbox").json()["messages"] if m["id"] == report["id"])
+
+    assert preview()["scheduled"] == {"MID": response.json()["slot"]}
+    assert preview()["preview"]["own"]["players"]
+    GAME_STATE["current_week"] = report["training_week"] + 1
+    assert not preview()["training_open"]
+    assert client.post(url, params={"role": "MID"}).status_code == 409
 
 
 def test_profile_baselines_never_receive_same_day_or_future_rows(monkeypatch):

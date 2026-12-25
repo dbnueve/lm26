@@ -178,7 +178,7 @@ def _send_match_preview(match, match_id, scope, team_id):
     report = create_report(GAME_STATE, match, scope, team_id, REAL_ROSTERS)
     message = _add_inbox_message("match_preview", "Analyste Tactique", f"Avant-match · {report['opponent']}",
                                  report["body"], match.get("week"), recipient=team_id)
-    message.update(delivery=delivery, match_id=match_id,
+    message.update(delivery=delivery, match_id=match_id, preview=report["reports"],
                    training_week=match.get("week"), match_plan={"training": report["training"],
                    "alternatives": report["alternatives"], "bans": report["bans"]})
     sent[delivery] = True
@@ -6750,6 +6750,13 @@ async def respond_to_player(msg_id: str, choice: str):
     return {"message": result}
 
 
+def _preview_open(message, team):
+    week = message.get("training_week")
+    return bool(team and week and message.get("season") == GAME_STATE.get("season")
+                and message.get("split") == GAME_STATE.get("current_split")
+                and not _weekly_training_locked(team, week))
+
+
 @api_router.get("/inbox")
 async def get_inbox():
     if not GAME_STATE["initialized"]:
@@ -6766,6 +6773,15 @@ async def get_inbox():
     prospects = GAME_STATE.get("erl_players") or {}
     players = GAME_STATE.get("players") or {}
     for message in reversed(msgs):
+        if message.get("type") == "match_preview":
+            team = GAME_STATE.get("teams", {}).get(user_team)
+            available = _preview_open(message, team)
+            sessions = program_sessions(team, message["training_week"]) if available else None
+            scheduled = {pick["role"]: i for pick in (message.get("match_plan") or {}).get("training", [])
+                         for i, slot in enumerate(sessions or (), 1) if slot["activity"] == "scrims"
+                         and (slot.get("picks") or {}).get(pick["role"]) == pick["champion"]}
+            messages.append({**message, "training_open": available, "scheduled": scheduled})
+            continue
         prospect_id = message.get("scout_player_id")
         if prospect_id:
             player = players.get(prospect_id) or {}
@@ -6781,7 +6797,9 @@ async def get_inbox():
         status = message.get("offer_status", "closed")
         if offer and GAME_STATE.get("phase") == "preseason":
             status = "pending" if offer["to_team_id"] == GAME_STATE.get("user_team") else "answered"
-        messages.append({**message, "offer_status": status})
+        details = {key: offer[key] for key in ("player_name", "offered_amount", "offered_salary", "contract_years")
+                   if key in offer} if offer and status == "pending" else None
+        messages.append({**message, "offer_status": status, "current_offer": details})
     return {
         "messages": messages,
         "unread_board": sum(m.get("type") == "board" for m in unread),
@@ -6810,8 +6828,7 @@ async def schedule_preview_pick(msg_id: str, role: str):
         raise HTTPException(422, "Aucun champion proposé à ce poste")
     team = _weekly_training_team()
     week = message.get("training_week")
-    if (not week or message.get("season") != GAME_STATE.get("season")
-            or message.get("split") != GAME_STATE.get("current_split") or _weekly_training_locked(team, week)):
+    if not _preview_open(message, team):
         raise HTTPException(409, "Le programme de cette rencontre est clôturé.")
     champion = pick["champion"]
     if champion not in riot_catalogues()[patch_context(GAME_STATE, week=week)["dd_version"]]:
